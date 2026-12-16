@@ -1,0 +1,406 @@
+.app {
+  --bg: #090c15;
+  --panel: #121729;
+  --fg: #f4f5ff;
+  --muted: #a9b2cc;
+  --line: #28304a;
+  --accent: #a699ff;
+  --green: #54dcc3;
+  --tint: #1c223a;
+  color: var(--fg);
+  background:
+    radial-gradient(ellipse at 52% 15%, #6756de25, transparent 50%), var(--bg);
+  font:
+    15px/1.55 -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    sans-serif;
+  min-height: 100vh;
+  color-scheme: dark;
+  overflow-wrap: anywhere;
+}
+.app.day {
+  --bg: #f8f9ff;
+  --panel: white;
+  --fg: #151933;
+  --muted: #535f7c;
+  --line: #dadff0;
+  --accent: #5845ce;
+  --green: #087364;
+  --tint: #eef0ff;
+  color-scheme: light;
+}
+.wrap {
+  width: min(1120px, 91%);
+  margin: auto;
+}
+header {
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+  padding: 17px 0;
+  position: relative;
+  z-index: 2;
+}
+.app
+  :is(
+    button,
+    a,
+    summary,
+    .tools,
+    nav,
+    .actions,
+    .brand,
+    .row,
+    .pill,
+    .icon,
+    .search,
+    .response,
+    :where(span:not(h1 span))
+  ) {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+}
+.app .row {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 15px;
+}
+.app svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+.app .brand {
+  font-size: 21px;
+  font-weight: 750;
+  letter-spacing: -0.8px;
+}
+.brand svg,
+.icon svg {
+  width: 29px;
+  height: 29px;
+  color: var(--accent);
+}
+.app header nav {
+  gap: 30px;
+  color: var(--muted);
+  font-weight: 550;
+}
+.app :is(button, a, summary) {
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 600;
+}
+.app :is(a:hover, button:hover, summary:hover, [aria-current]) {
+  color: var(--accent);
+}
+.app .btn,
+.app .secondary {
+  border-radius: 30px;
+  padding: 12px 21px;
+  justify-content: center;
+  background: linear-gradient(115deg, #aea1ff, #8c85ff);
+  color: #101027;
+  font-weight: 700;
+}
+.app .secondary {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  color: var(--fg);
+}
+.app .btn:hover {
+  filter: brightness(1.1);
+  color: #16142b;
+}
+.app button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.tools > button {
+  padding: 9px;
+  background: var(--tint);
+  border-radius: 50%;
+}
+.wallet {
+  position: relative;
+}
+.wallet .btn {
+  padding: 10px 16px;
+}
+.wallet .menu {
+  position: absolute;
+  top: 110%;
+  right: 0;
+  width: min(305px, 85vw);
+  box-shadow: 0 18px 40px #0004;
+  display: grid;
+  gap: 14px;
+}
+.hero,
+.split,
+.grid3 {
+  display: grid;
+  grid-template-columns: 1.1fr 1fr;
+  align-items: center;
+  gap: 7%;
+}
+.hero {
+  padding: 78px 0;
+}
+.app small {
+  font-weight: 600;
+  color: var(--accent);
+  font-size: 13px;
+}
+.app .pill {
+  border-radius: 20px;
+  border: 1px solid var(--line);
+  padding: 5px 12px;
+  background: var(--panel);
+}
+.app h1,
+.app h2,
+.app h3 {
+  font-weight: 720;
+  line-height: 1.08;
+  letter-spacing: -0.045em;
+}
+.app h1 {
+  font-size: clamp(40px, 5vw, 58px);
+  margin: 16px 0 24px;
+}
+.hero h1 {
+  font-size: clamp(52px, 6vw, 80px);
+  margin-top: 24px;
+  letter-spacing: -0.06em;
+}
+.hero h1 span {
+  background: linear-gradient(110deg, var(--accent), #648bf8, var(--green));
+  color: transparent;
+  background-clip: text;
+}
+.app h2 {
+  font-size: 30px;
+}
+.app h3 {
+  font-size: 22px;
+}
+.app p {
+  color: var(--muted);
+  margin: 15px 0 22px;
+}
+.hero p {
+  max-width: 460px;
+  font-size: 18px;
+  margin-bottom: 30px;
+}
+.app .actions {
+  gap: 13px;
+  flex-wrap: wrap;
+}
+.app .panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  padding: 26px;
+  min-width: 0;
+}
+.app .preview {
+  border-color: color-mix(in srgb, var(--accent) 44%, var(--line));
+  box-shadow:
+    -16px 22px 70px #7063fc26,
+    45px -8px 110px #30e1c117;
+  transform: rotate(1.5deg);
+  margin: 12px;
+}
+.paper {
+  padding: 19px;
+  background: var(--tint);
+  border-radius: 13px;
+  margin: 26px 0 20px;
+}
+.paper h3 {
+  margin-top: 6px;
+  font-size: 19px;
+}
+.app .response {
+  align-items: start;
+  gap: 15px;
+  padding: 0 14px 22px;
+  font-size: 17px;
+}
+.response svg {
+  color: var(--accent);
+  margin-top: 4px;
+}
+.line,
+footer {
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  color: var(--muted);
+}
+.preview .line span:first-child,
+.i3 svg,
+.response small {
+  color: var(--green);
+}
+.app section {
+  padding: 55px 0;
+  min-height: 68vh;
+}
+.app .directory {
+  min-height: auto;
+  padding-top: 4px;
+}
+.grid3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+  margin: 22px 0;
+  align-items: stretch;
+}
+.card {
+  display: flex;
+  flex-direction: column;
+}
+.card h3 {
+  margin-top: 23px;
+}
+.card p {
+  flex: 1;
+}
+.card a {
+  color: var(--accent);
+}
+.icon {
+  background: var(--tint);
+  padding: 12px;
+  border-radius: 15px;
+}
+.i2 svg {
+  color: #e49c4a;
+}
+.app input:not([type="checkbox"]),
+.app textarea,
+.app .search {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px;
+  display: block;
+  width: 100%;
+  font: inherit;
+  color: var(--fg);
+  margin: 9px 0;
+}
+.app .search {
+  display: flex;
+  width: 250px;
+  padding: 9px 14px;
+  color: var(--muted);
+  margin: 0;
+}
+.app .search input:not([type="checkbox"]) {
+  padding: 0;
+  border: none;
+  margin: 0;
+}
+.app textarea {
+  min-height: 130px;
+}
+.app label svg {
+  display: inline;
+}
+.app input::file-selector-button {
+  color: var(--accent);
+  cursor: pointer;
+  margin-right: 10px;
+}
+.split {
+  align-items: start;
+  gap: 24px;
+  grid-template-columns: 1fr 1.2fr;
+}
+.answer {
+  white-space: pre-wrap;
+  margin: 10px 0 25px;
+}
+section > .panel {
+  margin: 20px 0;
+}
+.app footer {
+  padding: 24px 0;
+}
+@media (max-width: 920px) {
+  .app header nav {
+    order: 3;
+    width: 100%;
+    justify-content: center;
+    gap: 18px;
+  }
+  .hero {
+    gap: 2%;
+    padding: 45px 0;
+  }
+  .app .panel {
+    padding: 19px;
+  }
+  .grid3 {
+    gap: 10px;
+  }
+  .preview {
+    margin: 0;
+  }
+}
+@media (max-width: 740px) {
+  .hero,
+  .split,
+  .grid3 {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+  }
+  .hero {
+    gap: 40px;
+  }
+  .app .preview {
+    transform: none;
+  }
+  .app .search {
+    width: 100%;
+  }
+  .app header nav {
+    justify-content: space-between;
+    gap: 4px;
+  }
+  .app header nav a,
+  .wallet .btn {
+    font-size: 12px;
+  }
+  .wallet .btn {
+    padding: 9px;
+  }
+  .app .brand {
+    font-size: 17px;
+  }
+  .brand svg {
+    width: 23px;
+  }
+  .app .tools {
+    gap: 5px;
+  }
+  .app .actions a {
+    font-size: 13px;
+    padding: 11px 13px;
+  }
+  .app section {
+    padding: 34px 0;
+  }
+  .app h2 {
+    font-size: 25px;
+  }
+  header .wrap.row {
+    gap: 14px 4px;
+  }
+}
