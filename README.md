@@ -1,140 +1,161 @@
 # AgentVerse
 
-**An AI agent marketplace prototype built for Stellar Testnet.**
+AgentVerse is an AI marketplace prototype on Stellar Testnet. **Document AI** summarizes PDFs and answers questions with page references. **Creator studio** lets developers draft agent listings and publish their metadata to a configured Soroban contract.
 
-AgentVerse lets users explore AI services through a Next.js storefront. The first service, Document AI, takes a PDF and either summarizes it or answers a question with page references. The long-term goal is to let developers publish agents and earn XLM when customers accept completed work.
+[Quick start](#quick-start) · [Architecture](#architecture) · [API](#api-reference) · [Testnet publishing](docs/registry.md) · [Development checks](#development-checks)
 
-## Project status
+![AgentVerse marketplace showing Document AI and two preview agents](docs/marketplace.png)
 
-| Component | Current state |
-| --- | --- |
-| FastAPI | The home, health, agent listings and API documentation routes have returned HTTP 200 locally. |
-| Document AI | Starter implementation with offline tests. Live Gemini responses still need verification. |
-| Marketplace | Three sample listings with illustrative XLM prices. Document AI is currently accessed through the API. |
-| Stellar wallets | Multi-wallet connection and Testnet balance UI are under development. |
-| PostgreSQL | The pgvector extension is enabled locally. Document AI does not use vector search yet. |
-| Soroban | Agent registration, escrow, refunds and reputation are planned. |
+## What you can try
 
-The demo runs locally. It does not collect payments or require a funded wallet to analyze PDFs.
+| Agent | Sample price | Availability |
+| --- | ---: | --- |
+| Document AI | 3 XLM | Upload a PDF in **My workspace** for a summary or an answer |
+| Research AI | 5 XLM | Preview |
+| DataMind AI | 10 XLM | Preview |
 
-## How Document AI works
+The marketplace supports search and remembers your light or dark theme. Prices are illustrative. **Document AI requires no wallet and charges no XLM.** Gemini usage may count against your provider quota or incur charges.
 
-```mermaid
-flowchart TD
-    A[PDF and optional question] --> B[FastAPI upload endpoint]
-    B --> C[Validate PDF and extract text with pypdf]
-    C --> D{Question supplied?}
-    D -->|Yes| E[Ask Gemini to answer from the PDF]
-    D -->|No| F[Ask Gemini for a short summary]
-    E --> G[Return JSON with page count and answer]
-    F --> G
-```
+## Quick start
 
-LangGraph runs the extraction and generation steps. Each request is independent. The model receives the extracted text with page numbers and is instructed to flag questions the document cannot answer. Check generated references against the original PDF.
-
-## Run locally
-
-Install Python 3.12 or 3.13 and Node.js with npm. The Document AI demo runs without Docker, a wallet or the Stellar CLI.
-
-Open the **AgentVerse** folder in VS Code. Start each new terminal in the project root, where `backend`, `frontend` and `docker-compose.yml` are located. Choose the commands for your shell. Unlabeled commands work on both platforms.
-
-| Platform | VS Code terminal | Check Python | Check Node.js and npm |
-| --- | --- | --- | --- |
-| macOS | zsh | `python3 --version` | `node --version` and `npm --version` |
-| Windows | PowerShell | `py --version` | `node --version` and `npm.cmd --version` |
+Use Node.js 24 or 26 with npm and Python 3.13 or 3.14. Start both terminals in the repository root. Docker, Rust and the Stellar CLI are optional for the PDF demo.
 
 ### 1. Prepare the backend
 
-Create the virtual environment once per machine. If you already have a working `backend/.venv` on this machine, skip the line containing `-m venv`. Activate it manually in the backend terminal.
+In terminal 1, create a virtual environment, install dependencies and run the offline test. If you already have a working `backend/.venv`, skip the creation step.
 
-**macOS (zsh)**
+**macOS or Linux**
 
-```bash
+```sh
 cd backend
 python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python test_document.py
 ```
 
-**Windows (PowerShell)**
+**Windows PowerShell**
 
 ```powershell
 cd backend
 py -3.13 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe test_document.py
 ```
 
-For Python 3.12 on Windows, use `py -3.12` in place of `py -3.13`. If PowerShell blocks activation, see [Troubleshooting](#troubleshooting).
+The test uses a mocked Gemini response. It checks PDF extraction, question answering, summaries, invalid uploads and the file size limit. You can run it without a key.
 
-Keep this terminal open in `backend` for steps 2 and 3.
+### 2. Configure Gemini and start both servers
 
-The demo expects these files under `backend/`:
-
-| File | Role |
-| --- | --- |
-| `app/main.py` | FastAPI application |
-| `app/document_agent.py` | PDF extraction, LangGraph workflow and API router |
-| `test_document.py` | Offline smoke test |
-| `sample.pdf` | Two-page test document |
-
-If the document route is missing, add the following import to `app/main.py` and register the router once, after creating the FastAPI app.
-
-```python
-from app.document_agent import router as document_router
-
-# Place this line after app = FastAPI(...)
-app.include_router(document_router)
-```
-
-### 2. Run the offline smoke test
-
-Run the test from `backend` in the same terminal.
-
-```bash
-python test_document.py
-```
-
-The test uses a simulated Gemini response. It checks text extraction, summary and question modes, invalid files and the upload size limit. A passing test does not confirm live Gemini access.
-
-### 3. Configure Gemini and start FastAPI
-
-Create a [Gemini API key](https://aistudio.google.com/apikey). Add these settings to `backend/.env`, keeping any existing entries:
+For live PDF analysis, add a [Gemini API key](https://aistudio.google.com/apikey) to `backend/.env`. Preserve any existing settings.
 
 ```dotenv
-GEMINI_API_KEY=replace_with_your_own_key
-GEMINI_MODEL=gemini-3.6-flash
+GEMINI_API_KEY=replace_with_your_key
 ```
 
-Use a model available to your account. Keep the key on the backend and exclude all local environment files from Git. Restart the server after changing the settings.
+The backend defaults to `gemini-3.6-flash`. If needed, set `GEMINI_MODEL` in the same file to a model available to your account. You can browse the catalog and save local drafts without a key.
 
-```bash
-python -m uvicorn app.main:app --reload
+**Terminal 1** · From `backend/`, start FastAPI.
+
+```sh
+# macOS or Linux
+.venv/bin/python -m uvicorn app.main:app --reload
 ```
-
-Leave the server running. Open [Swagger UI](http://127.0.0.1:8000/docs), expand **POST /documents/analyze**, select **Try it out**, choose a PDF and click **Execute**. Leave the question blank for a summary.
-
-### 4. Try a question from Terminal
-
-Open a second terminal **at the repository root**. Check that the sample file exists before uploading it.
-
-**macOS (zsh)**
-
-```bash
-ls -l backend/sample.pdf
-curl -sS http://127.0.0.1:8000/documents/analyze \
-  -F "file=@backend/sample.pdf" \
-  -F "question=How much does DataMind AI cost?"
-```
-
-**Windows (PowerShell)**
 
 ```powershell
-Get-Item .\backend\sample.pdf
-curl.exe -sS http://127.0.0.1:8000/documents/analyze -F "file=@backend/sample.pdf" -F "question=How much does DataMind AI cost?"
+# Windows PowerShell
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload
 ```
 
-The sample PDF lists DataMind AI at **10 XLM on page 2**. An example response is:
+**Terminal 2** · From the repository root, start Next.js. On Windows, use `npm.cmd` if PowerShell blocks `npm`.
+
+```sh
+cd frontend
+npm ci
+npm run dev -- --hostname 127.0.0.1 --port 3001
+```
+
+Open [AgentVerse](http://127.0.0.1:3001), [API health](http://127.0.0.1:8000/health) or [Swagger UI](http://127.0.0.1:8000/docs).
+
+**Stop and restart** — Press Ctrl+C in each server terminal. To restart, repeat the Uvicorn and Next.js commands from their respective directories. Skip installation unless dependencies have changed.
+
+### 3. Try the sample PDF
+
+1. Select **Try Document AI** and choose [backend/sample.pdf](backend/sample.pdf).
+2. Ask **How much does DataMind AI cost?** and select **Analyze PDF**.
+3. Check the answer against page 2, which lists **10 XLM per analysis**.
+4. Upload the file again with the question blank to request a summary.
+
+Each request is independent. Results remain in the current tab until you select **Clear all**, reload or close the tab.
+
+> **Privacy and limits** — Use non-confidential PDFs. FastAPI sends extracted text and your question to Gemini. Choose an unencrypted PDF with selectable text, up to 5 MiB, 25 pages and 50,000 extracted characters. Questions can contain up to 1,000 characters. Image-only scans require OCR before upload. Verify generated citations against the original document.
+
+## Creator studio and Stellar Testnet
+
+Select **Connect wallet** to view a Stellar address and its Testnet XLM balance. The wallet menu also supports copying the address, refreshing the balance and disconnecting.
+
+- **Save a draft** in Creator studio with a name, numeric listing ID, XLM price and active flag. Guest drafts and each wallet’s drafts are stored separately in the current browser profile. Connect first if you plan to publish.
+- **Publish to Testnet** requires a funded Testnet wallet and a deployed registry. Follow the [registry guide](docs/registry.md) to deploy the contract, configure the frontend and read back a listing.
+- **Update a listing** by reusing its ID under the same wallet. The contract requires publisher authorization and stores the name, price in stroops and active flag. Clear **Active listing** and publish again to mark it inactive.
+
+The public catalog still shows the three sample agents. Publishing records metadata only. Automatic discovery, agent hosting, escrow and payments are outside the current implementation.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    UI[Next.js and React] -->|Sample prices| API[FastAPI]
+    UI -->|PDF and optional question| API
+    API --> Graph[LangGraph workflow]
+    Graph --> Extract[pypdf text extraction]
+    Extract -->|Numbered pages| Gemini[Gemini]
+    UI -->|Theme and drafts| Storage[Browser local storage]
+    UI -->|Testnet balance| Horizon[Stellar Horizon]
+    UI <-->|Signature request| Wallet[Stellar Wallets Kit]
+    UI -->|Simulate, submit and poll| RPC[Stellar RPC]
+    RPC --> Registry[Soroban agent registry]
+```
+
+| Location | Responsibility |
+| --- | --- |
+| [frontend/src/app](frontend/src/app/) | Next.js 16, React 19 and TypeScript views, wallet controls and registry client |
+| [backend/app/main.py](backend/app/main.py) | FastAPI routes, sample catalog and allowed browser origins |
+| [backend/app/document_agent.py](backend/app/document_agent.py) | PDF validation, extraction and Gemini workflow |
+| [backend/test_document.py](backend/test_document.py) | Offline smoke test using the bundled PDF |
+| [soroban/contracts/agent-registry](soroban/contracts/agent-registry/) | Rust contract and authorization tests |
+| [ai-engine](ai-engine/) | Placeholders for future agents and workflows |
+| [docker-compose.yml](docker-compose.yml) | Optional PostgreSQL and Redis services |
+
+## Configuration
+
+Restart the affected server after editing its environment file. Keep credentials out of Git. Values prefixed with `NEXT_PUBLIC_` are visible to the browser.
+
+| File | Variable | Purpose or default |
+| --- | --- | --- |
+| `backend/.env` | `GEMINI_API_KEY` | Required for live PDF analysis |
+| `backend/.env` | `GEMINI_MODEL` | Defaults to `gemini-3.6-flash` |
+| `frontend/.env.local` | `NEXT_PUBLIC_API_URL` | Defaults to `http://127.0.0.1:8000` without a trailing slash |
+| `frontend/.env.local` | `NEXT_PUBLIC_REGISTRY_ID` | Testnet contract ID. Publishing stays disabled when unset |
+| Root `.env` | `POSTGRES_PASSWORD` | Used by Docker Compose for PostgreSQL |
+
+## API reference
+
+The local API runs at [http://127.0.0.1:8000](http://127.0.0.1:8000). Keep it local while authentication and rate limiting are pending.
+
+| Method | Path | Result |
+| --- | --- | --- |
+| GET | `/` | Project, status and network |
+| GET | `/health` | API health |
+| GET | `/agents` | Sample agent IDs, names, prices, currencies and categories |
+| POST | `/documents/analyze` | PDF analysis using multipart fields `file` and optional `question` |
+| GET | `/docs` | Interactive Swagger UI |
+
+Run this request from the repository root. In PowerShell, use `curl.exe` in place of `curl`. Omit the question field for a summary.
+
+```sh
+curl -sS http://127.0.0.1:8000/documents/analyze -F "file=@backend/sample.pdf" -F "question=How much does DataMind AI cost?"
+```
+
+Example response with page numbers starting at 1. The wording may vary.
 
 ```json
 {
@@ -145,171 +166,50 @@ The sample PDF lists DataMind AI at **10 XLM on page 2**. An example response is
 }
 ```
 
-For a summary, run the same upload command without `-F "question=How much does DataMind AI cost?"`.
+The mode is `qa` or `summary`. The `empty_pages` array identifies pages without extractable text.
 
-### 5. Start the frontend
+## Development checks
 
-Use the second terminal at the project root.
+Run each group from the indicated directory after installing dependencies.
 
-**macOS (zsh)**
+| Directory | Command | Purpose |
+| --- | --- | --- |
+| `frontend/` | `npm run lint` | Check frontend code with ESLint |
+| `frontend/` | `npm run build` | Build and type-check the Next.js app |
+| `backend/` | `.venv/bin/python test_document.py` | Run the offline PDF test on macOS or Linux |
+| `backend/` | `.\.venv\Scripts\python.exe test_document.py` | Run the offline PDF test on Windows |
+| `soroban/` | `cargo test -p agent-registry` | Test authorization, updates, owner isolation and price validation |
+| `soroban/` | `stellar contract build --package agent-registry` | Build the registry WebAssembly artifact |
 
-```bash
-cd frontend
-npm install
-npm run dev -- --hostname 127.0.0.1 --port 3001
-```
+The contract checks require Rust. The WebAssembly build also requires the Stellar CLI and the `wasm32v1-none` target. These checks do not submit Testnet transactions.
 
-**Windows (PowerShell)**
+### Optional database services
 
-```powershell
-cd frontend
-npm.cmd install
-npm.cmd run dev -- --hostname 127.0.0.1 --port 3001
-```
+Docker Compose provides PostgreSQL 16 with pgvector on port 5432 and Redis 7 on port 6379. The current catalog and PDF workflow run independently of both. To develop against them, set `POSTGRES_PASSWORD` in the root `.env`, start Docker and run from the repository root.
 
-Open [AgentVerse](http://127.0.0.1:3001). To try the wallet interface, select **Connect Wallet** and choose a supported Stellar wallet. Use Testnet for development. The marketplace cards are previews.
-
-### 6. Optional database services
-
-For database development, start Docker Desktop and set `POSTGRES_PASSWORD` in the repository root `.env`. Keep the existing password if the database is already initialized. This file is separate from `backend/.env`. Open a third terminal at the project root and run these commands on either platform.
-
-```bash
+```sh
 docker compose up -d
 docker compose ps
-docker exec -it agentverse_postgres psql -U agentverse -d agentverse_db -c "CREATE EXTENSION IF NOT EXISTS vector;"
+docker compose exec postgres psql -U agentverse -d agentverse_db -c "CREATE EXTENSION IF NOT EXISTS vector;"
 ```
 
-## 🚀 Running AgentVerse After Restart
-
-After the initial installation, reopen the **AgentVerse** folder in VS Code. Start each terminal at the project root. Use the macOS (zsh) or Windows (PowerShell) commands for your machine.
-
-### Step 1 — Start Frontend
-
-Open Terminal 1 in VS Code.
-
-**macOS (zsh)**
-
-```bash
-cd frontend
-npm run dev -- --hostname 127.0.0.1 --port 3001
-```
-
-**Windows (PowerShell)**
-
-```powershell
-cd frontend
-npm.cmd run dev -- --hostname 127.0.0.1 --port 3001
-```
-
-Open the [frontend](http://127.0.0.1:3001).
-
-### Step 2 — Start Backend
-
-Open Terminal 2 in VS Code.
-
-**macOS (zsh)**
-
-```bash
-cd backend
-source .venv/bin/activate
-python -m uvicorn app.main:app --reload
-```
-
-**Windows (PowerShell)**
-
-```powershell
-cd backend
-.\.venv\Scripts\Activate.ps1
-python -m uvicorn app.main:app --reload
-```
-
-- [Backend](http://127.0.0.1:8000)
-- [Swagger UI](http://127.0.0.1:8000/docs)
-- [Health check](http://127.0.0.1:8000/health)
-
-### Step 3 — Start Database
-
-If you need PostgreSQL or Redis, open Docker Desktop and wait for the Docker engine to start.
-
-Open Terminal 3 at the project root on either platform.
-
-```bash
-docker compose up -d
-```
-
-Verify that the containers are running.
-
-```bash
-docker compose ps
-```
-
-### Step 4 — Stop All Services
-
-On both macOS and Windows, press **Ctrl+C** in Terminal 1 and Terminal 2 to stop the frontend and backend.
-
-If you started the Docker containers, stop them in Terminal 3.
-
-```bash
-docker compose stop
-```
-
-Return to Terminal 2 to deactivate the Python virtual environment.
-
-```bash
-deactivate
-```
-
-### Service Information
-
-| Service | Port | Technology |
-| --- | --- | --- |
-| Frontend | 3001 | Next.js |
-| Backend | 8000 | FastAPI |
-| Database | 5432 | PostgreSQL |
-| Cache | 6379 | Redis |
-
-### Important Notes
-
-- Restarting your computer does not require reinstalling dependencies, recreating the Python virtual environment, or regenerating API keys.
-- You do not need to clear the Next.js cache routinely.
-- Stopping the Docker containers preserves existing database volumes.
-- When moving between macOS and Windows, create a separate virtual environment and install dependencies on each machine.
-
-## API reference
-
-| Method | Route | Purpose |
-| --- | --- | --- |
-| GET | `/` | Project information |
-| GET | `/health` | Check that the API is running |
-| GET | `/agents` | List sample agents |
-| POST | `/documents/analyze` | Upload a PDF as multipart form data with required `file` and optional `question` |
-| GET | `/docs` | Interactive API documentation |
-
-## Limits and privacy
-
-- Use trusted, non-confidential PDFs. The backend sends the extracted document text and question to Gemini. API charges and quotas may apply.
-- The starter accepts unencrypted PDFs up to 5 MiB, 25 pages and 50,000 extracted characters. Questions can contain up to 1,000 characters.
-- Image-only scans need OCR. Check `empty_pages` for pages without extractable text.
-- Keep the API local until authentication, rate limits and upload protections are in place. Never commit API keys, wallet secrets or recovery phrases.
+Run `docker compose stop` to stop the containers and retain the PostgreSQL volume.
 
 ## Troubleshooting
 
 | Symptom | What to check |
 | --- | --- |
-| Windows cannot find `py` | Check `python --version`. If it reports 3.12 or 3.13, run `python -m venv .venv` from `backend`. |
-| PowerShell blocks `Activate.ps1` | Skip activation. From `backend`, replace `python` with `.\.venv\Scripts\python.exe` for installation, tests and server startup. For example, run `.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload`. Skip `deactivate` when finished. |
-| `curl: (26)` | From the project root use `@backend/sample.pdf`. From inside `backend/` use `@sample.pdf`. Check the file with `ls`. |
-| Document endpoint returns 404 | Check the router registration in `app/main.py` and restart FastAPI. |
-| HTTP 422 | Check that the file field is named `file` and the PDF contains selectable text. |
-| HTTP 503 | Check `GEMINI_API_KEY` in `backend/.env` and restart the server. |
-| HTTP 502 | Check model access, API quota, credentials and connectivity. |
-| Frontend cannot call the API | Ensure the exact frontend origin, including the port, is in the FastAPI CORS allowlist. |
+| The catalog appears but PDF analysis cannot connect | The frontend includes fallback sample prices. Check [API health](http://127.0.0.1:8000/health), the API URL and the frontend origin. FastAPI allows local HTTP origins on ports 3000 and 3001. |
+| HTTP 400, 413 or 422 | Check that the upload is a readable, unencrypted PDF with selectable text and meets the size, page and character limits. |
+| HTTP 503 | Set `GEMINI_API_KEY` in `backend/.env` and restart FastAPI. |
+| HTTP 502 | Check Gemini credentials, model access, quota and connectivity. |
+| Drafts seem to have disappeared | Use the same browser profile, site origin and connected address or return to guest mode. |
+| Publishing is disabled | Connect a wallet, configure `NEXT_PUBLIC_REGISTRY_ID` and restart Next.js. |
 
 ## Roadmap
 
-- [ ] Connect the Document AI marketplace card to an upload and question interface.
-- [ ] Add document retrieval with PostgreSQL and pgvector.
-- [ ] Build Research and Data Analysis agents.
-- [ ] Verify wallet ownership and Testnet selection before signing.
-- [ ] Implement and test a Soroban agent registry, escrow, refunds and verified reviews.
-- [ ] Add multi-agent task planning and customer-approved revenue sharing.
+- Verify live Gemini responses and wallet-signed Testnet publishing.
+- Index published registry entries in the marketplace.
+- Implement Research AI and DataMind AI.
+- Add document retrieval with PostgreSQL and pgvector.
+- Add escrow, refunds and verified reviews for paid tasks.
