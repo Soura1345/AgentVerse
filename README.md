@@ -4,17 +4,14 @@ AgentVerse is an AI marketplace prototype on Stellar Testnet. **Document AI** su
 
 [Quick start](#quick-start) · [Architecture](#architecture) · [API](#api-reference) · [Testnet publishing](docs/registry.md) · [Development checks](#development-checks)
 
-![AgentVerse marketplace showing Document AI and two preview agents](docs/marketplace.png)
-
 ## What you can try
 
-| Agent | Sample price | Availability |
+| Agent | Demo price | Service |
 | --- | ---: | --- |
-| Document AI | 3 XLM | Upload a PDF in **My workspace** for a summary or an answer |
-| Research AI | 5 XLM | Preview |
-| DataMind AI | 10 XLM | Preview |
+| Document AI | 3 XLM | PDF summaries and questions with page citations |
+| DataMind AI | 10 XLM | CSV ranges, means, missing values and distinct counts |
 
-The marketplace supports search and remembers your light or dark theme. Prices are illustrative. **Document AI requires no wallet and charges no XLM.** Gemini usage may count against your provider quota or incur charges.
+Both agents use the same order and task dashboard. The default demo simulates payments without a wallet. Follow the [registry guide](docs/registry.md) for wallet-signed Testnet escrow. Gemini usage may incur charges.
 
 ## Quick start
 
@@ -54,7 +51,9 @@ GEMINI_API_KEY=replace_with_your_key
 
 The backend defaults to `gemini-3.6-flash`. If needed, set `GEMINI_MODEL` in the same file to a model available to your account. You can browse the catalog and save local drafts without a key.
 
-**Terminal 1** · From `backend/`, start FastAPI.
+After setup, running `npm run dev` from `frontend/` starts FastAPI automatically using `backend/.venv` when the local API is offline. It reuses a healthy backend on port 8000. The browser calls `/api/agents` and `/api/orders` through Next.js.
+
+**Optional terminal 1** · For backend hot reload, start FastAPI separately from `backend/` before starting Next.js.
 
 ```sh
 # macOS or Linux
@@ -78,14 +77,14 @@ Open [AgentVerse](http://127.0.0.1:3001), [API health](http://127.0.0.1:8000/hea
 
 **Stop and restart** — Press Ctrl+C in each server terminal. To restart, repeat the Uvicorn and Next.js commands from their respective directories. Skip installation unless dependencies have changed.
 
-### 3. Try the sample PDF
+### 3. Hire both agents
 
-1. Select **Try Document AI** and choose [backend/sample.pdf](backend/sample.pdf).
-2. Ask **How much does DataMind AI cost?** and select **Analyze PDF**.
-3. Check the answer against page 2, which lists **10 XLM per analysis**.
-4. Upload the file again with the question blank to request a summary.
+1. Choose **Hire Agent** on DataMind AI and upload [sample.csv](backend/sample.csv). This runs locally without Gemini.
+2. Choose **Create order** and then **Fund escrow**. The task should report mean sales of 100 and one missing units value.
+3. Review the result and release payment. Reload **Tasks** to see the settled order.
+4. Repeat with Document AI and [sample.pdf](backend/sample.pdf). Ask **How much does DataMind AI cost?** and check the answer against page 2. Leave the question blank for a summary.
 
-Each request is independent. Results remain in the current tab until you select **Clear all**, reload or close the tab.
+Order access tokens stay in browser storage. Anyone with the token can read the result. Keep this browser profile and origin to retain dashboard access. FastAPI stores orders and answers in local SQLite. Uploads remain until successful processing or settlement, including abandoned uploads.
 
 > **Privacy and limits** — Use non-confidential PDFs. FastAPI sends extracted text and your question to Gemini. Choose an unencrypted PDF with selectable text, up to 5 MiB, 25 pages and 50,000 extracted characters. Questions can contain up to 1,000 characters. Image-only scans require OCR before upload. Verify generated citations against the original document.
 
@@ -97,14 +96,16 @@ Select **Connect wallet** to view a Stellar address and its Testnet XLM balance.
 - **Publish to Testnet** requires a funded Testnet wallet and a deployed registry. Follow the [registry guide](docs/registry.md) to deploy the contract, configure the frontend and read back a listing.
 - **Update a listing** by reusing its ID under the same wallet. The contract requires publisher authorization and stores the name, price in stroops and active flag. Clear **Active listing** and publish again to mark it inactive.
 
-The public catalog still shows the three sample agents. Publishing records metadata only. Automatic discovery, agent hosting, escrow and payments are outside the current implementation.
+The configured marketplace reads listing IDs 2 and 3 from one publisher. Other listings can be published as metadata but have no execution service.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    UI[Next.js and React] -->|Sample prices| API[FastAPI]
-    UI -->|PDF and optional question| API
+    UI[Next.js and React] -->|Listings and orders| API[FastAPI]
+    API --> SQLite[(Orders)]
+    API --> CSV[CSV analysis]
+    API -->|Verify listings and escrow| RPC
     API --> Graph[LangGraph workflow]
     Graph --> Extract[pypdf text extraction]
     Extract -->|Numbered pages| Gemini[Gemini]
@@ -118,7 +119,7 @@ flowchart LR
 | Location | Responsibility |
 | --- | --- |
 | [frontend/src/app](frontend/src/app/) | Next.js 16, React 19 and TypeScript views, wallet controls and registry client |
-| [backend/app/main.py](backend/app/main.py) | FastAPI routes, sample catalog and allowed browser origins |
+| [backend/app/main.py](backend/app/main.py) | FastAPI routes, order routing and allowed browser origins |
 | [backend/app/document_agent.py](backend/app/document_agent.py) | PDF validation, extraction and Gemini workflow |
 | [backend/test_document.py](backend/test_document.py) | Offline smoke test using the bundled PDF |
 | [soroban/contracts/agent-registry](soroban/contracts/agent-registry/) | Rust contract and authorization tests |
@@ -133,7 +134,8 @@ Restart the affected server after editing its environment file. Keep credentials
 | --- | --- | --- |
 | `backend/.env` | `GEMINI_API_KEY` | Required for live PDF analysis |
 | `backend/.env` | `GEMINI_MODEL` | Defaults to `gemini-3.6-flash` |
-| `frontend/.env.local` | `NEXT_PUBLIC_API_URL` | Defaults to `http://127.0.0.1:8000` without a trailing slash |
+| `backend/.env` | `REGISTRY_ID`, `AGENT_PUBLISHER` | Testnet contract and publisher. Leave both unset for demo mode |
+| `frontend/.env.local` | `NEXT_PUBLIC_API_URL` | Optional direct API base URL. Setting it disables automatic API startup and the local proxy. |
 | `frontend/.env.local` | `NEXT_PUBLIC_REGISTRY_ID` | Testnet contract ID. Publishing stays disabled when unset |
 | Root `.env` | `POSTGRES_PASSWORD` | Used by Docker Compose for PostgreSQL |
 
@@ -145,11 +147,13 @@ The local API runs at [http://127.0.0.1:8000](http://127.0.0.1:8000). Keep it lo
 | --- | --- | --- |
 | GET | `/` | Project, status and network |
 | GET | `/health` | API health |
-| GET | `/agents` | Sample agent IDs, names, prices, currencies and categories |
-| POST | `/documents/analyze` | PDF analysis using multipart fields `file` and optional `question` |
+| GET | `/agents` | Agent IDs, names, availability, amounts in stroops, registry and publisher |
+| POST | `/orders` | Multipart agent, amount, buyer, file and optional question. Returns a secret |
+| POST | `/orders/{action}` | Use the secret as a bearer token for status or run. Demo also supports fund, release and refund |
+| POST | `/documents/analyze` | Demo-only PDF analysis using multipart fields `file` and optional `question` |
 | GET | `/docs` | Interactive Swagger UI |
 
-Run this request from the repository root. In PowerShell, use `curl.exe` in place of `curl`. Omit the question field for a summary.
+In demo mode, run this request from the repository root. In PowerShell, use `curl.exe` in place of `curl`. Omit the question field for a summary.
 
 ```sh
 curl -sS http://127.0.0.1:8000/documents/analyze -F "file=@backend/sample.pdf" -F "question=How much does DataMind AI cost?"
@@ -176,6 +180,7 @@ Run each group from the indicated directory after installing dependencies.
 | --- | --- | --- |
 | `frontend/` | `npm run lint` | Check frontend code with ESLint |
 | `frontend/` | `npm run build` | Build and type-check the Next.js app |
+| `backend/` | `.venv/bin/python test_orders.py` | Check both services and mocked Testnet verification |
 | `backend/` | `.venv/bin/python test_document.py` | Run the offline PDF test on macOS or Linux |
 | `backend/` | `.\.venv\Scripts\python.exe test_document.py` | Run the offline PDF test on Windows |
 | `soroban/` | `cargo test -p agent-registry` | Test authorization, updates, owner isolation and price validation |
@@ -199,7 +204,7 @@ Run `docker compose stop` to stop the containers and retain the PostgreSQL volum
 
 | Symptom | What to check |
 | --- | --- |
-| The catalog appears but PDF analysis cannot connect | The frontend includes fallback sample prices. Check [API health](http://127.0.0.1:8000/health), the API URL and the frontend origin. FastAPI allows local HTTP origins on ports 3000 and 3001. |
+| The marketplace is unavailable | Check [API health](http://127.0.0.1:8000/health), the backend terminal and the API URL, then click **Retry**. |
 | HTTP 400, 413 or 422 | Check that the upload is a readable, unencrypted PDF with selectable text and meets the size, page and character limits. |
 | HTTP 503 | Set `GEMINI_API_KEY` in `backend/.env` and restart FastAPI. |
 | HTTP 502 | Check Gemini credentials, model access, quota and connectivity. |
@@ -210,6 +215,6 @@ Run `docker compose stop` to stop the containers and retain the PostgreSQL volum
 
 - Verify live Gemini responses and wallet-signed Testnet publishing.
 - Index published registry entries in the marketplace.
-- Implement Research AI and DataMind AI.
+- Implement Research AI.
 - Add document retrieval with PostgreSQL and pgvector.
-- Add escrow, refunds and verified reviews for paid tasks.
+- Add dispute resolution and verified reviews for paid tasks.

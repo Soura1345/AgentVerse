@@ -33,4 +33,22 @@ To read back listing 1, substitute the deployment ID and the publisher's public 
 stellar contract invoke --id CONTRACT_ID --network testnet --source-account ACCOUNT -- get --owner PUBLIC_ADDRESS --id 1
 ```
 
-The contract requires publisher authorization and stores name, positive price in stroops and availability under the publisher and ID. No document data goes on-chain. The catalog still uses sample entries. Indexing, storage renewal, paid execution and escrow remain future work.
+The contract requires publisher authorization and stores name, positive price in stroops and availability under the publisher and ID. No document data goes on-chain.
+
+## Enable shared Testnet escrow
+
+Deploy the current build with the commands above. Older publish-only contracts lack the hire and settle methods. Set these public identifiers and restart both servers.
+
+| File | Setting | Value |
+| --- | --- | --- |
+| `frontend/.env.local` | `NEXT_PUBLIC_REGISTRY_ID` | Deployed contract ID |
+| `backend/.env` | `REGISTRY_ID` | Same contract ID |
+| `backend/.env` | `AGENT_PUBLISHER` | Publisher wallet public address beginning with G |
+
+Use Creator studio with that publisher to publish active **DataMind AI** under ID **2** and **Document AI** under ID **3**. The IDs select the CSV and PDF handlers respectively. The registry supplies names, prices and availability. To return to simulated payments, unset all three values and restart.
+
+Connect a funded buyer wallet, hire either agent and create an order. Check the publisher and amount before signing **Fund escrow**. The hire transaction checks the active listing and exact price, then transfers native Testnet XLM into the contract. FastAPI checks the buyer, order nonce, publisher, agent and amount against persistent contract data before processing. If confirmation is delayed, refresh the task and select **Run agent** once funded.
+
+Review the output, then sign **Release** to pay the publisher. Failed jobs can be retried against the same deposit. The buyer can refund any unreleased deposit after one hour, even after receiving output. Demo mode allows immediate refunds for failed jobs. This prototype has no dispute arbitration, automatic payout or storage renewal. Keep it on Testnet.
+
+The order nonce is the SHA-256 digest of the browser's bearer token. Only the digest and payment details go on-chain. Retain the browser data and local database for task recovery. Network fees are separate from the listed price.
