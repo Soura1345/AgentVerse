@@ -29,6 +29,16 @@ with TemporaryDirectory() as folder, patch.object(orders, "DB", Path(folder) / "
         patch.multiple(orders, REGISTRY="", PUBLISHER=""), \
         patch.dict(orders.os.environ, GEMINI_API_KEY="offline"), \
         patch.object(orders.document_agent, "ChatGoogleGenerativeAI") as model:
+    assert client.get("/api/health").json() == {"status": "healthy"}
+    catalog = client.get("/api/agents")
+    assert catalog.status_code == 200 and catalog.json() == client.get("/agents").json()
+    created = client.post("/api/orders", data={"agent": 2, "amount": "100000000"},
+                          files={"file": ("sample.csv", (root / "sample.csv").read_bytes())})
+    assert created.status_code == 200, created.text
+    headers = {"Authorization": "Bearer " + created.json()["secret"]}
+    status = client.post("/api/orders/status", headers=headers)
+    assert status.status_code == 200 and status.json()["status"] == "Awaiting funding"
+
     model.return_value.invoke.return_value = AIMessage(content="10 XLM [p. 2]")
     action("unknown", "status", 404)
     assert create(2, "1", "sample.csv").status_code == 409
