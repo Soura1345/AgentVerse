@@ -4,50 +4,26 @@ import {
   ArrowRight,
   ChartColumn,
   Check,
-  Compass,
   FileText,
   Layers,
   Sun,
   Moon,
   Search,
   Sparkles,
-  Upload,
   ShieldCheck,
   Orbit,
 } from "lucide-react";
 import WalletControl from "./wallet";
 import { Creator } from "./creator";
 
-const api = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
-const catalog = [
-  {
-    id: 3,
-    name: "Document AI",
-    price: 3,
-    icon: FileText,
-    description: "Summarize a PDF or ask a question with page references.",
-  },
-  {
-    id: 1,
-    name: "Research AI",
-    price: 5,
-    icon: Compass,
-    description: "Compare sources and turn a topic into a research brief.",
-  },
-  {
-    id: 2,
-    name: "DataMind AI",
-    price: 10,
-    icon: ChartColumn,
-    description: "Explore trends and outliers in spreadsheet data.",
-  },
-];
-type Run = {
-  mode: string;
-  pages: number;
-  empty_pages: number[];
-  answer: string;
-};
+import { registry } from "./registry";
+import { catalog, Dashboard, Hire, price, type Listing } from "./tasks";
+
+function description(id: number) {
+  return id === 3
+    ? "Summarize a PDF or ask a question with page references."
+    : "Profile a CSV with column averages, ranges and missing values.";
+}
 function subscribe(callback: () => void) {
   window.addEventListener("hashchange", callback);
   return () => window.removeEventListener("hashchange", callback);
@@ -73,61 +49,37 @@ export default function Home() {
   const view = useSyncExternalStore(subscribe, route, home);
   const [owner, setOwner] = useState("");
   const light = useSyncExternalStore(subscribeTheme, readTheme, () => false);
-  const [runs, setRuns] = useState<Run[]>([]);
-  const [busy, setBusy] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const [agents, setAgents] = useState<Listing[]>([]);
   const [error, setError] = useState("");
-  const [agents, setAgents] = useState(catalog);
   const [query, setQuery] = useState("");
+  const selected = agents.find((a) => view === "hire-" + a.agent);
   useEffect(() => {
-    fetch(api + "/agents")
-      .then((r) => r.json())
-      .then((items: { id: number; price: number }[]) =>
-        setAgents(
-          catalog.map((a) => ({
-            ...a,
-            price: items.find((i) => i.id === a.id)?.price ?? a.price,
-          })),
-        ),
-      )
-      .catch(() => {});
-  }, []);
-  useEffect(() => {
+    let current = true;
     window.scrollTo(0, 0);
-  }, [view]);
-  async function analyze(form: HTMLFormElement) {
-    const data = new FormData(form);
-    if ((data.get("file") as File).size > 5 * 1024 * 1024) {
-      setError("Choose a PDF up to 5 MiB.");
-      return;
-    }
-    setError("");
-    setBusy(true);
-    try {
-      const response = await fetch(api + "/documents/analyze", {
-        method: "POST",
-        body: data,
-      });
-      const result = await response.json();
-      if (!response.ok) {
-        setError(
-          typeof result.detail === "string"
-            ? result.detail
-            : "Check your PDF and question.",
-        );
-        return;
-      }
-      setRuns((old) => [result, ...old]);
-      form.reset();
-    } catch {
-      setError(
-        "Cannot reach Document AI. Check that FastAPI is running on " + api,
-      );
-    } finally {
-      setBusy(false);
-    }
-  }
+    if (view === "market" || view.startsWith("hire-"))
+      catalog()
+        .then((items) => {
+          if (current) {
+            setAgents(items);
+            setError(items.length ? "" : "No listings published yet.");
+          }
+        })
+        .catch((e) => {
+          if (current) {
+            setAgents([]);
+            setError(
+              "Marketplace unavailable. " +
+                (e instanceof Error ? e.message : String(e)),
+            );
+          }
+        });
+    return () => {
+      current = false;
+    };
+  }, [view, retry]);
   const matches = agents.filter((a) =>
-    (a.name + " " + a.description)
+    (a.name + " " + description(a.agent))
       .toLowerCase()
       .includes(query.toLowerCase().trim()),
   );
@@ -142,7 +94,7 @@ export default function Home() {
           <nav>
             {[
               ["market", "Marketplace"],
-              ["workspace", "My workspace"],
+              ["workspace", "Tasks"],
               ["creator", "Creator studio"],
             ].map(([id, label]) => (
               <a
@@ -172,82 +124,18 @@ export default function Home() {
         {view === "creator" ? (
           <Creator key={owner} owner={owner} />
         ) : view === "workspace" ? (
-          <section>
-            <small>My workspace · Customer</small>
-            <h1>Document AI</h1>
-            <div className="split">
-              <form
-                className="panel"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void analyze(e.currentTarget);
-                }}
-              >
-                <label>
-                  <Upload /> Choose a text PDF
-                  <input
-                    required
-                    type="file"
-                    name="file"
-                    accept=".pdf,application/pdf"
-                    disabled={busy}
-                  />
-                </label>
-                <p>Up to 5 MiB, 25 pages and 50,000 characters.</p>
-                <label>
-                  Question (optional)
-                  <textarea
-                    name="question"
-                    maxLength={1000}
-                    disabled={busy}
-                    placeholder="Leave blank for a summary"
-                  />
-                </label>
-                <p>
-                  Gemini receives extracted text and your question. Use
-                  non-confidential files. No XLM is charged.
-                </p>
-                <button className="btn" disabled={busy}>
-                  {busy ? "Analyzing…" : "Analyze PDF"}
-                  <ArrowRight />
-                </button>
-                {error && <p role="alert">{error}</p>}
-              </form>
-              <div className="panel">
-                <div className="row">
-                  <h2>Session results</h2>
-                  {runs.length > 0 && (
-                    <button onClick={() => setRuns([])}>Clear all</button>
-                  )}
-                </div>
-                <p role="status">
-                  {busy
-                    ? "Processing your PDF…"
-                    : runs.length
-                      ? "Verify page references against your PDF."
-                      : "Your answers will appear here until you reload or clear this tab."}
-                </p>
-                {runs.map((r, i) => (
-                  <article key={runs.length - i}>
-                    <small>
-                      {r.mode === "qa" ? "Answer" : "Summary"} · {r.pages} pages
-                    </small>
-                    {r.empty_pages.length > 0 && (
-                      <p>No text on pages {r.empty_pages.join(", ")}</p>
-                    )}
-                    <div className="answer">{r.answer}</div>
-                  </article>
-                ))}
-              </div>
-            </div>
-          </section>
+          <Dashboard key={owner} wallet={owner} />
+        ) : selected ? (
+          <Hire key={selected.agent} listing={selected} wallet={owner} />
         ) : (
           <>
             <div className="hero">
               <div>
                 <small className="pill">
                   <Sparkles />
-                  AI marketplace on Stellar Testnet
+                  {registry
+                    ? "Stellar Testnet marketplace"
+                    : "Demo marketplace · simulated escrow"}
                 </small>
                 <h1>
                   Find the right
@@ -255,12 +143,12 @@ export default function Home() {
                   <span>AI agent.</span>
                 </h1>
                 <p>
-                  Start with a PDF. Get a summary or ask a question and trace
-                  the answer back to the page.
+                  Get cited answers from a PDF or explore a CSV. Review your
+                  results before releasing XLM.
                 </p>
                 <div className="actions">
                   <a className="btn" href="#workspace">
-                    Try Document AI <ArrowRight />
+                    View tasks <ArrowRight />
                   </a>
                   <a className="secondary" href="#creator">
                     Create a listing
@@ -290,7 +178,7 @@ export default function Home() {
                   <span>
                     <Check /> Analysis complete
                   </span>{" "}
-                  <span>0 XLM charged</span>
+                  <span>Ready for review</span>
                 </div>
               </div>
             </div>
@@ -307,29 +195,45 @@ export default function Home() {
                   />
                 </label>
               </div>
+              {error && (
+                <p role="alert">
+                  {error}{" "}
+                  <button
+                    onClick={() => {
+                      setError("");
+                      setRetry((n) => n + 1);
+                    }}
+                  >
+                    Retry
+                  </button>
+                </p>
+              )}
               <div className="grid3">
-                {matches.map(({ id, name, price, icon: Icon, description }) => (
-                  <article className="panel card" key={id}>
-                    <div className="row">
-                      <div className={"icon i" + id}>
-                        <Icon />
+                {matches.map(({ agent: id, name, amount, active }) => {
+                  const Icon = id === 3 ? FileText : ChartColumn;
+                  return (
+                    <article className="panel card" key={id}>
+                      <div className="row">
+                        <div className={"icon i" + id}>
+                          <Icon />
+                        </div>
+                        <small>{active ? "Available" : "Inactive"}</small>
                       </div>
-                      <small>{id === 3 ? "Available" : "Coming soon"}</small>
-                    </div>
-                    <h3>{name}</h3>
-                    <p>{description}</p>
-                    <div className="row line">
-                      <span>{price} XLM · sample</span>
-                      {id === 3 && (
-                        <a href="#workspace">
-                          Open <ArrowRight />
-                        </a>
-                      )}
-                    </div>
-                  </article>
-                ))}
+                      <h3>{name}</h3>
+                      <p>{description(id)}</p>
+                      <div className="row line">
+                        <span>{price(amount)} / task</span>
+                        {active && (
+                          <a className="btn" href={"#hire-" + id}>
+                            Hire Agent <ArrowRight />
+                          </a>
+                        )}
+                      </div>
+                    </article>
+                  );
+                })}
               </div>
-              {!matches.length && (
+              {agents.length > 0 && !matches.length && (
                 <p>
                   No matching agents.{" "}
                   <button onClick={() => setQuery("")}>Clear search</button>
@@ -346,7 +250,7 @@ export default function Home() {
         </span>
         <span>
           <ShieldCheck />
-          Demo prices · No payments
+          {registry ? "XLM escrow" : "Demo · simulated payments"}
         </span>
       </footer>
     </div>

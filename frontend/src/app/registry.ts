@@ -14,18 +14,8 @@ export async function publish(
 ) {
   if (!registry || !owner)
     throw Error("Connect a wallet and configure the registry.");
-  const {
-    rpc,
-    Networks,
-    Address,
-    Contract,
-    TransactionBuilder,
-    nativeToScVal,
-    BASE_FEE,
-  } = await import("@stellar/stellar-sdk");
-  const server = new rpc.Server("https://soroban-testnet.stellar.org");
-  const networkPassphrase = Networks.TESTNET;
-  const source = await server.getAccount(owner);
+  const { Address, Contract, nativeToScVal } =
+    await import("@stellar/stellar-sdk");
   const [units, fraction = ""] = draft.price.split(".");
   const stroops = BigInt(units + fraction.padEnd(7, "0"));
   const operation = new Contract(registry).call(
@@ -47,6 +37,59 @@ export async function publish(
       },
     ),
   );
+  return submit(owner, operation, progress);
+}
+
+export async function escrow(
+  order: {
+    buyer: string;
+    owner: string;
+    agent: number;
+    amount: string;
+    id: string;
+    registry: string;
+  },
+  action: "fund" | "release" | "refund",
+  progress: (s: string) => void,
+) {
+  if (!registry || registry !== order.registry)
+    throw Error("Registry configuration mismatch.");
+  const { Address, Contract, nativeToScVal, xdr } =
+    await import("@stellar/stellar-sdk");
+  const contract = new Contract(registry);
+  const buyer = new Address(order.buyer).toScVal();
+  const nonce = xdr.ScVal.scvBytes(
+    Uint8Array.from(order.id.match(/../g)!, (byte) => parseInt(byte, 16)),
+  );
+  const operation =
+    action === "fund"
+      ? contract.call(
+          "hire",
+          buyer,
+          nonce,
+          new Address(order.owner).toScVal(),
+          nativeToScVal(order.agent, { type: "u32" }),
+          nativeToScVal(BigInt(order.amount), { type: "i128" }),
+        )
+      : contract.call(
+          "settle",
+          buyer,
+          nonce,
+          nativeToScVal(action === "refund"),
+        );
+  return submit(order.buyer, operation, progress);
+}
+
+async function submit(
+  owner: string,
+  operation: import("@stellar/stellar-sdk").xdr.Operation,
+  progress: (s: string) => void,
+) {
+  const { rpc, Networks, TransactionBuilder, BASE_FEE } =
+    await import("@stellar/stellar-sdk");
+  const server = new rpc.Server("https://soroban-testnet.stellar.org");
+  const networkPassphrase = Networks.TESTNET;
+  const source = await server.getAccount(owner);
   const tx = new TransactionBuilder(source, {
     fee: BASE_FEE,
     networkPassphrase,
@@ -65,7 +108,8 @@ export async function publish(
     signed.signedTxXdr,
     networkPassphrase,
   );
-  if (prepared.hash().toString() !== envelope.hash().toString())
+  const signedHash = envelope.hash();
+  if (!prepared.hash().every((byte, i) => byte === signedHash[i]))
     throw Error("Wallet returned a different transaction.");
   const result = await server.sendTransaction(envelope);
   if (!["PENDING", "DUPLICATE"].includes(result.status))
@@ -77,10 +121,10 @@ export async function publish(
     if (check?.status === "SUCCESS")
       return "Confirmed on Testnet · " + result.hash;
     if (check?.status === "FAILED")
-      return "Transaction failed · " + result.hash;
+      throw Error("Transaction failed · " + result.hash);
   }
-  return (
+  throw Error(
     "Confirmation pending. Check this Testnet hash before retrying · " +
-    result.hash
+      result.hash,
   );
 }

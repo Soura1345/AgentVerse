@@ -1,0 +1,331 @@
+import { useEffect, useState } from "react";
+import { ArrowRight, ShieldCheck, Upload, RefreshCw } from "lucide-react";
+import { registry, escrow } from "./registry";
+
+const api = process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") || "/api";
+export type Listing = {
+  agent: number;
+  name: string;
+  amount: string;
+  active: boolean;
+  registry: string;
+  owner: string;
+};
+type Task = Omit<Listing, "active"> & {
+  buyer: string;
+  id: string;
+  status: string;
+  answer: string;
+  filename: string;
+  error: string;
+  refund_at: number;
+};
+export function price(amount: string) {
+  const digits = amount.padStart(8, "0");
+  return (
+    digits.slice(0, -7) +
+    ("." + digits.slice(-7)).replace(/0+$/, "").replace(/\.$/, "") +
+    " XLM"
+  );
+}
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const unavailable = process.env.NEXT_PUBLIC_API_URL
+    ? "Check the configured API address and connection."
+    : "Check that FastAPI is running on port 8000, then retry.";
+  const response = await fetch(api + path, init).catch(() => {
+    throw Error(unavailable);
+  });
+  const data = await response.json().catch(() => {
+    throw Error(unavailable);
+  });
+  if (!response.ok)
+    throw Error(
+      typeof data.detail === "string"
+        ? data.detail
+        : "Check your order details.",
+    );
+  return data;
+}
+export async function catalog() {
+  const items = await request<Listing[]>("/agents");
+  if (items.some((i) => i.registry !== (registry || "")))
+    throw Error("Configure the same registry on both servers.");
+  return items;
+}
+function key(wallet: string) {
+  return "av-orders-" + (registry ? registry + "-" + wallet : "demo");
+}
+function historyFor(wallet: string): string[] {
+  return JSON.parse(localStorage.getItem(key(wallet)) || "[]");
+}
+export function Hire({
+  listing,
+  wallet,
+}: {
+  listing: Listing;
+  wallet: string;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const pdf = listing.agent === 3;
+  async function create(form: HTMLFormElement) {
+    setBusy(true);
+    setError("");
+    try {
+      const body = new FormData(form);
+      if ((body.get("file") as File).size > 5242880)
+        throw Error("Choose a file up to 5 MiB.");
+      body.set("agent", String(listing.agent));
+      body.set("buyer", registry ? wallet : "");
+      body.set("amount", listing.amount);
+      const { secret } = await request<{ secret: string }>("/orders", {
+        method: "POST",
+        body,
+      });
+      localStorage.setItem(
+        key(wallet),
+        JSON.stringify([secret, ...historyFor(wallet)]),
+      );
+      location.hash = "workspace";
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section>
+      <a href="#market">← Marketplace</a>
+      <h1>Hire {listing.name}</h1>
+      <div className="split">
+        <form
+          className="panel"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void create(e.currentTarget);
+          }}
+        >
+          <label>
+            <Upload /> Choose a {pdf ? "text PDF" : "CSV file"}
+            <input
+              required
+              type="file"
+              name="file"
+              accept={pdf ? ".pdf,application/pdf" : ".csv,text/csv"}
+            />
+          </label>
+          <p>
+            Up to 5 MiB ·{" "}
+            {pdf
+              ? "25 pages and 50,000 characters. Gemini receives extracted text and your question."
+              : "UTF-8 with unique headers, up to 50 columns and 10,000 rows."}
+          </p>
+          {pdf && (
+            <label>
+              Question (optional)
+              <textarea
+                name="question"
+                maxLength={1000}
+                placeholder="Leave blank for a summary"
+              />
+            </label>
+          )}
+          <p>
+            Use non-confidential files. The server stores your upload until
+            processing succeeds. Results are accessible from this browser.
+          </p>
+          <button
+            className="btn"
+            disabled={busy || !listing.active || (!!registry && !wallet)}
+          >
+            {busy ? "Checking file…" : "Create order"}
+            <ArrowRight />
+          </button>
+          {registry && !wallet && <p>Connect your Testnet wallet first.</p>}
+          {error && <p role="alert">{error}</p>}
+        </form>
+        <aside className="panel">
+          <small>
+            <ShieldCheck />{" "}
+            {registry ? "Stellar Testnet" : "Demo · simulated escrow"}
+          </small>
+          <h2>{price(listing.amount)}</h2>
+          <p>
+            Create your order, then fund escrow from the dashboard. Review the
+            result before releasing payment.
+          </p>
+          <p>
+            {registry
+              ? "Your wallet signs both transfers. Network fees apply. Refunds unlock one hour after funding."
+              : "No wallet required. No XLM moves in demo mode."}
+          </p>
+          {registry && <small>Publisher · {listing.owner}</small>}
+        </aside>
+      </div>
+    </section>
+  );
+}
+function call(secret: string, action: string) {
+  return request<Task>("/orders/" + action, {
+    method: "POST",
+    headers: { Authorization: "Bearer " + secret },
+  });
+}
+function TaskCard({ secret, wallet }: { secret: string; wallet: string }) {
+  const [task, setTask] = useState<Task>();
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [refresh, setRefresh] = useState(0);
+  useEffect(() => {
+    let active = true;
+    call(secret, "status")
+      .then((t) => {
+        if (active) {
+          setTask(t);
+          setError("");
+        }
+      })
+      .catch((e) => {
+        if (active) setError(String(e));
+      });
+    return () => {
+      active = false;
+    };
+  }, [secret, refresh]);
+  const [unlocked, setUnlocked] = useState(false);
+  const refundAt = task?.refund_at;
+  useEffect(() => {
+    if (!refundAt) return;
+    const timer = window.setTimeout(
+      () => setUnlocked(true),
+      Math.max(0, refundAt * 1000 - Date.now()),
+    );
+    return () => window.clearTimeout(timer);
+  }, [refundAt]);
+  async function act(action: "fund" | "run" | "release" | "refund") {
+    if (!task || busy) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      let result: Task;
+      if (registry && action !== "run") {
+        if (wallet !== task.buyer) throw Error("Reconnect the buyer wallet.");
+        setMessage("Preparing transaction…");
+        setMessage(await escrow(task, action, setMessage));
+        result = await call(secret, "status");
+      } else result = await call(secret, action);
+      setTask(result);
+      if (action === "fund" && result.status === "Funded") {
+        setMessage("Escrow funded. Processing your file…");
+        setTask(await call(secret, "run"));
+        setMessage("");
+      }
+    } catch (e) {
+      setMessage("");
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  const status = task?.status;
+  return (
+    <article className="panel">
+      <div className="row">
+        <small>
+          {task
+            ? "#" + task.id.slice(0, 10) + " · " + task.filename
+            : "Loading order…"}
+        </small>
+        <button disabled={busy} onClick={() => setRefresh((n) => n + 1)}>
+          <RefreshCw />
+          Refresh
+        </button>
+      </div>
+      {task && (
+        <>
+          <div className="row">
+            <h3>{task.name}</h3>
+            <strong>
+              {price(task.amount)} · {status}
+            </strong>
+          </div>
+          {task.answer && <div className="paper answer">{task.answer}</div>}
+          {task.error && <p>{task.error}</p>}
+          {task.refund_at > 0 && (
+            <p>
+              Refund available from{" "}
+              {new Date(task.refund_at * 1000).toLocaleString()} until payment
+              is released.
+            </p>
+          )}
+          <div className="actions">
+            {status === "Awaiting funding" && (
+              <button
+                className="btn"
+                disabled={busy}
+                onClick={() => act("fund")}
+              >
+                <ShieldCheck />
+                Fund escrow · {price(task.amount)}
+              </button>
+            )}
+            {(status === "Funded" || status === "Failed") && (
+              <button
+                className="btn"
+                disabled={busy}
+                onClick={() => act("run")}
+              >
+                {status === "Failed" ? "Retry" : "Run agent"}
+              </button>
+            )}
+            {status === "Ready" && (
+              <button
+                className="btn"
+                disabled={busy}
+                onClick={() => act("release")}
+              >
+                Release {price(task.amount)}
+              </button>
+            )}
+            {(registry ? task.refund_at > 0 : status === "Failed") && (
+              <button
+                className="secondary"
+                disabled={busy || (!!registry && !unlocked)}
+                onClick={() => act("refund")}
+              >
+                Request refund
+              </button>
+            )}
+          </div>
+        </>
+      )}
+      <div role="status">{message || (busy ? "Working…" : "")}</div>
+      {error && <p role="alert">{error}</p>}
+    </article>
+  );
+}
+export function Dashboard({ wallet }: { wallet: string }) {
+  const [keys] = useState(() => historyFor(wallet));
+  return (
+    <section className="tasks">
+      <small>
+        {registry ? "Stellar Testnet" : "Demo · simulated XLM payments"}
+      </small>
+      <h1>Task dashboard</h1>
+      {registry && !wallet ? (
+        <p>Connect your buyer wallet to see tasks saved in this browser.</p>
+      ) : keys.length ? (
+        keys.map((secret) => (
+          <TaskCard key={secret} wallet={wallet} secret={secret} />
+        ))
+      ) : (
+        <p>Hire an agent to create your first task.</p>
+      )}
+      <a href="#market" className="secondary">
+        Browse agents <ArrowRight />
+      </a>
+    </section>
+  );
+}

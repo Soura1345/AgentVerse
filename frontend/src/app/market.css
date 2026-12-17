@@ -404,3 +404,23 @@ section > .panel {
     gap: 14px 4px;
   }
 }
+.app .directory .grid3 {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+}
+.app .card .btn {
+  color: #101027;
+}
+.tasks article > * + *,
+.split aside h2 {
+  margin-top: 16px;
+}
+.tasks .answer {
+  max-height: 420px;
+  overflow: auto;
+}
+.tasks [role="status"]:empty {
+  display: none;
+}
+.app [role="alert"] {
+  color: var(--accent);
+}
