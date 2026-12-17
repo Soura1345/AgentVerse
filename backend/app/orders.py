@@ -1,9 +1,7 @@
 import hashlib
 import os
 import secrets
-import sqlite3
 import time
-from contextlib import closing
 from pathlib import Path
 
 from fastapi import APIRouter, File, Form, Header, HTTPException, UploadFile
@@ -11,6 +9,7 @@ from stellar_sdk import SorobanServer, StrKey, scval, xdr
 
 from app import document_agent
 from app.csv_agent import analyze_csv
+from app.storage import check_upload, database, reserve
 
 router = APIRouter()
 DB = Path(__file__).resolve().parents[1] / "orders.sqlite"
@@ -48,24 +47,31 @@ def listing(agent):
                 amount=str(value["price_stroops"]), registry=REGISTRY, owner=PUBLISHER)
 
 
+def check_mode():
+    if not REGISTRY and (os.getenv("VERCEL_ENV") == "production" or os.getenv("APP_ENV") == "production"):
+        raise HTTPException(503, "Testnet payments are not configured.")
+
+
+@router.get("/ready")
+def ready():
+    check_mode()
+    with database(DB) as db:
+        db.execute("SELECT id FROM orders LIMIT 1")
+    return {"status": "ready", "payments": "testnet" if REGISTRY else "demo",
+            "storage": "postgres" if os.getenv("DATABASE_URL") else "sqlite",
+            "documents": bool(os.getenv("GEMINI_API_KEY"))}
+
+
 @router.get("/agents")
 def agents():
+    check_mode()
     return [item for agent in SERVICES if (item := listing(agent))]
-
-
-def database():
-    db = sqlite3.connect(DB, isolation_level=None)
-    db.row_factory = sqlite3.Row
-    db.execute("""CREATE TABLE IF NOT EXISTS orders (
-        id TEXT PRIMARY KEY, registry TEXT, owner TEXT, buyer TEXT, agent INTEGER,
-        name TEXT, amount TEXT, filename TEXT, question TEXT, input BLOB,
-        status TEXT, started INTEGER, answer TEXT, error TEXT)""")
-    return db
 
 
 @router.post("/orders")
 def create(agent: int = Form(), amount: str = Form(), buyer: str = Form(""),
            question: str = Form("", max_length=1000), file: UploadFile = File()):
+    check_mode()
     item = listing(agent)
     if not item or not item["active"] or amount != item["amount"]:
         raise HTTPException(409, "Listing changed. Refresh the marketplace.")
@@ -74,6 +80,8 @@ def create(agent: int = Form(), amount: str = Form(), buyer: str = Form(""),
     data = file.file.read(document_agent.LIMIT + 1)
     if len(data) > document_agent.LIMIT:
         raise HTTPException(413, "Choose a file up to 5 MiB.")
+    with database(DB) as db:
+        check_upload(db, len(data))
     if agent == 3:
         document_agent.extract({"pdf": data})
         if not os.getenv("GEMINI_API_KEY"):
@@ -82,8 +90,9 @@ def create(agent: int = Form(), amount: str = Form(), buyer: str = Form(""),
         analyze_csv(data)
     secret = secrets.token_hex(32)
     nonce = hashlib.sha256(secret.encode()).hexdigest()
-    with closing(database()) as db:
-        db.execute("""INSERT INTO orders VALUES (?,?,?,?,?,?,?,?,?,?,'Awaiting funding',0,'','')""",
+    with database(DB) as db:
+        db.execute("""INSERT INTO orders (id, registry, owner, buyer, agent, name, amount,
+                   filename, question, input, status, started, answer, error) VALUES (?,?,?,?,?,?,?,?,?,?,'Awaiting funding',0,'','')""",
                    (nonce, REGISTRY, PUBLISHER, buyer, agent, item["name"], amount,
                     file.filename, question, data))
     return {"secret": secret}
@@ -123,11 +132,16 @@ def load(db, secret):
 
 @router.post("/orders/{action}")
 def handle(action: str, authorization: str = Header()):
-    with closing(database()) as db:
+    check_mode()
+    with database(DB) as db:
         order = load(db, authorization.removeprefix("Bearer "))
         nonce = order["id"]
         status = order["status"]
         if action == "run" and status in ("Funded", "Failed"):
+            if order["input"] is None:
+                raise HTTPException(409, "Upload expired. Request a refund when available.")
+            if order["agent"] == 3:
+                reserve(db, "documents", 86400, 25)
             started = int(time.time())
             claimed = db.execute("""UPDATE orders SET status='Running', started=?, error=''
                                     WHERE id=? AND status=?""", (started, nonce, status))
@@ -137,7 +151,7 @@ def handle(action: str, authorization: str = Header()):
             ("fund", "Awaiting funding"), ("release", "Ready"), ("refund", "Failed")
         }:
             target = {"fund": "Funded", "release": "Released", "refund": "Refunded"}[action]
-            db.execute("""UPDATE orders SET status=?, input=CASE WHEN ?='Funded' THEN input END
+            db.execute("""UPDATE orders SET status=?, input=CASE WHEN ?='Funded' THEN input ELSE NULL END
                           WHERE id=? AND status=?""", (target, target, nonce, status))
         elif action == "status":
             return public(order)

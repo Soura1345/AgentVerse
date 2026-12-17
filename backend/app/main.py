@@ -1,3 +1,5 @@
+import os
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -34,7 +36,7 @@ app.add_middleware(
 app.include_router(orders.router)
 # Vercel forwards /api intact, while the local Next.js proxy strips it.
 app.include_router(orders.router, prefix="/api", include_in_schema=False)
-if not orders.REGISTRY:
+if not orders.REGISTRY and not os.getenv("VERCEL") and os.getenv("APP_ENV") != "production":
     app.include_router(orders.document_agent.router)
 
 

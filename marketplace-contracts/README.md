@@ -1,3 +1,7 @@
+# Archived registry
+
+This workspace preserves the original publish-only interface for reference.
+AgentVerse uses [the Soroban registry and escrow](../docs/registry.md) for all listings and orders.
 # Soroban Project
 
 ## Project Structure

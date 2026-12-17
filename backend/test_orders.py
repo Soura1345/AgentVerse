@@ -25,11 +25,19 @@ def action(secret, name, code=200):
     return r.json()
 
 
+
 with TemporaryDirectory() as folder, patch.object(orders, "DB", Path(folder) / "db"), \
         patch.multiple(orders, REGISTRY="", PUBLISHER=""), \
-        patch.dict(orders.os.environ, GEMINI_API_KEY="offline"), \
+        patch.dict(orders.os.environ, GEMINI_API_KEY="offline", APP_ENV="test",
+                   VERCEL="", VERCEL_ENV="", DATABASE_URL=orders.os.getenv("TEST_DATABASE_URL", "")), \
         patch.object(orders.document_agent, "ChatGoogleGenerativeAI") as model:
     assert client.get("/api/health").json() == {"status": "healthy"}
+    assert client.get("/api/ready").json()["status"] == "ready"
+    with patch.dict(orders.os.environ, VERCEL_ENV="production"):
+        assert client.get("/api/agents").status_code == 503
+        assert create(2, "100000000", "sample.csv").status_code == 503
+    with patch.dict(orders.os.environ, VERCEL="1", DATABASE_URL=""):
+        assert client.get("/api/ready").status_code == 503
     catalog = client.get("/api/agents")
     assert catalog.status_code == 200 and catalog.json() == client.get("/agents").json()
     created = client.post("/api/orders", data={"agent": 2, "amount": "100000000"},
@@ -89,3 +97,25 @@ with TemporaryDirectory() as folder, patch.object(orders, "DB", Path(folder) / "
         rpc.return_value["status"] = 1
         assert action(secret, "status")["status"] == "Released"
 print("PASS: shared orders, funding checks, execution, settlement, retry and refund")
+
+if orders.os.getenv("TEST_DATABASE_URL"):
+    import secrets
+
+    from fastapi import HTTPException
+    from app.storage import reserve
+
+    with patch.dict(orders.os.environ, DATABASE_URL=orders.os.environ["TEST_DATABASE_URL"]):
+        with orders.database(orders.DB) as db:
+            scope = "check-" + secrets.token_hex(8)
+            with patch("app.storage.time.time", return_value=60):
+                reserve(db, scope, 60, 2, 2)
+                try:
+                    reserve(db, scope, 60, 2)
+                except HTTPException as exc:
+                    assert exc.status_code == 429
+                else:
+                    raise AssertionError("Quota bypass")
+            with patch("app.storage.time.time", return_value=120):
+                reserve(db, scope, 60, 2)
+            db.execute("DELETE FROM order_limits WHERE scope=?", (scope,))
+    print("PASS: PostgreSQL rate limit and window reset")

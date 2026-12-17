@@ -2,7 +2,7 @@
 
 AgentVerse is an AI marketplace prototype on Stellar Testnet. **Document AI** summarizes PDFs and answers questions with page references. **Creator studio** lets developers draft agent listings and publish their metadata to a configured Soroban contract.
 
-[Quick start](#quick-start) · [Architecture](#architecture) · [API](#api-reference) · [Testnet publishing](docs/registry.md) · [Development checks](#development-checks)
+[Public Testnet marketplace](https://agentverse-lake.vercel.app/) · [Verified purchases](docs/registry.md#public-purchase-evidence) · [Quick start](#quick-start) · [Architecture](#architecture) · [API](#api-reference) · [Testnet publishing](docs/registry.md) · [Development checks](#development-checks)
 
 ## What you can try
 
@@ -11,7 +11,7 @@ AgentVerse is an AI marketplace prototype on Stellar Testnet. **Document AI** su
 | Document AI | 3 XLM | PDF summaries and questions with page citations |
 | DataMind AI | 10 XLM | CSV ranges, means, missing values and distinct counts |
 
-Both agents use the same order and task dashboard. The default demo simulates payments without a wallet. Follow the [registry guide](docs/registry.md) for wallet-signed Testnet escrow. Gemini usage may incur charges.
+Both agents use the same order and task dashboard. The unconfigured local demo simulates payments without a wallet. Follow the [registry guide](docs/registry.md) for wallet-signed Testnet escrow. Gemini usage may incur charges.
 
 ## Quick start
 
@@ -84,9 +84,9 @@ Open [AgentVerse](http://127.0.0.1:3001), [API health](http://127.0.0.1:8000/hea
 3. Review the result and release payment. Reload **Tasks** to see the settled order.
 4. Repeat with Document AI and [sample.pdf](backend/sample.pdf). Ask **How much does DataMind AI cost?** and check the answer against page 2. Leave the question blank for a summary.
 
-Order access tokens stay in browser storage. Anyone with the token can read the result. Keep this browser profile and origin to retain dashboard access. FastAPI stores orders and answers in local SQLite. Uploads remain until successful processing or settlement, including abandoned uploads.
+Order access tokens stay in browser storage. Anyone with the token can read the result. Keep this browser profile and origin to retain dashboard access. Production uses PostgreSQL. Local development defaults to SQLite unless you configure `DATABASE_URL`. Successful runs and settlement clear uploads. Later submissions also clear stale PostgreSQL uploads after 24 hours, excluding running jobs.
 
-> **Privacy and limits** — Use non-confidential PDFs. FastAPI sends extracted text and your question to Gemini. Choose an unencrypted PDF with selectable text, up to 5 MiB, 25 pages and 50,000 extracted characters. Questions can contain up to 1,000 characters. Image-only scans require OCR before upload. Verify generated citations against the original document.
+> **Privacy and limits** — Use non-confidential PDFs. FastAPI sends extracted text and your question to Gemini. Choose an unencrypted PDF with selectable text, up to 4 MiB in the browser, 25 pages and 50,000 extracted characters. Questions can contain up to 1,000 characters. Image-only scans require OCR before upload. Verify generated citations against the original document.
 
 ## Creator studio and Stellar Testnet
 
@@ -103,7 +103,7 @@ The configured marketplace reads listing IDs 2 and 3 from one publisher. Other l
 ```mermaid
 flowchart LR
     UI[Next.js and React] -->|Listings and orders| API[FastAPI]
-    API --> SQLite[(Orders)]
+    API --> Database[(PostgreSQL or local SQLite)]
     API --> CSV[CSV analysis]
     API -->|Verify listings and escrow| RPC
     API --> Graph[LangGraph workflow]
@@ -206,15 +206,15 @@ Run `docker compose stop` to stop the containers and retain the PostgreSQL volum
 | --- | --- |
 | The marketplace is unavailable | Check [API health](http://127.0.0.1:8000/health), the backend terminal and the API URL, then click **Retry**. |
 | HTTP 400, 413 or 422 | Check that the upload is a readable, unencrypted PDF with selectable text and meets the size, page and character limits. |
-| HTTP 503 | Set `GEMINI_API_KEY` in `backend/.env` and restart FastAPI. |
+| HTTP 503 | Check `/api/ready`, database connectivity, Gemini configuration and Testnet RPC availability. |
 | HTTP 502 | Check Gemini credentials, model access, quota and connectivity. |
 | Drafts seem to have disappeared | Use the same browser profile, site origin and connected address or return to guest mode. |
 | Publishing is disabled | Connect a wallet, configure `NEXT_PUBLIC_REGISTRY_ID` and restart Next.js. |
 
 ## Roadmap
 
-- Verify live Gemini responses and wallet-signed Testnet publishing.
+- Verify signed orders in browser wallet extensions and live timeout refunds.
 - Index published registry entries in the marketplace.
-- Implement Research AI.
+- Support approved third-party agents and developer earnings.
 - Add document retrieval with PostgreSQL and pgvector.
 - Add dispute resolution and verified reviews for paid tasks.

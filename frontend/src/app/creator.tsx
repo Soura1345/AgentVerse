@@ -12,6 +12,7 @@ export function Creator({ owner }: { owner: string }) {
   });
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
+  const hash = status.match(/[a-f0-9]{64}$/)?.[0];
   async function submit(d: Draft) {
     setBusy(true);
     setStatus("Preparing transaction…");
@@ -116,6 +117,10 @@ export function Creator({ owner }: { owner: string }) {
         <p>Publishing is disabled until a Testnet registry is configured.</p>
       )}
       <p role="status">{status}</p>
+      {hash && (
+        <a href={"https://stellar.expert/explorer/testnet/tx/" + hash}
+           target="_blank" rel="noopener noreferrer">View Testnet transaction ↗</a>
+      )}
       {drafts.map((d) => (
         <div className="panel row" key={d.id}>
           <strong>

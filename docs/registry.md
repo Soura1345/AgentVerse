@@ -52,3 +52,35 @@ Connect a funded buyer wallet, hire either agent and create an order. Check the 
 Review the output, then sign **Release** to pay the publisher. Failed jobs can be retried against the same deposit. The buyer can refund any unreleased deposit after one hour, even after receiving output. Demo mode allows immediate refunds for failed jobs. This prototype has no dispute arbitration, automatic payout or storage renewal. Keep it on Testnet.
 
 The order nonce is the SHA-256 digest of the browser's bearer token. Only the digest and payment details go on-chain. Retain the browser data and local database for task recovery. Network fees are separate from the listed price.
+
+## Public Testnet deployment
+
+[AgentVerse](https://agentverse-lake.vercel.app/) uses the same-origin Vercel routes in the root `vercel.json`. Leave `NEXT_PUBLIC_API_URL` unset for this setup.
+
+- [Registry deployment](https://stellar.expert/explorer/testnet/tx/79dba31031fc68581b00a51af809443a13bfa3524bfba7d0f146309304c880d1) · `CAVMQR2IDLCZQJYETW52ZXSHZOSVWLUJXFPBFTBY2OJLXPBHOL35NTWE`
+- Publisher · `GDVNFNIHGNPOKUZBEBCIKBY4M5DQ6S6YG7JT2DU35CGDZEJ53JTG7Y63`
+- [DataMind AI, ID 2, 10 XLM](https://stellar.expert/explorer/testnet/tx/3f7e92a1523b528ea81095c4df5795e827196ab7b449441ef29dace7b38a7694)
+- [Document AI, ID 3, 3 XLM](https://stellar.expert/explorer/testnet/tx/08fbda7b2ce3b44f7a4c36e7d960ec6ac1e8f4b06615b0ef7952788a8bdb1308)
+
+Set `NEXT_PUBLIC_REGISTRY_ID` at build time and `REGISTRY_ID`, `AGENT_PUBLISHER`, `DATABASE_URL`, `GEMINI_API_KEY` and `GEMINI_MODEL` in the production project. Use the pooled PostgreSQL URL. The database user needs permission to initialize the schema. SQLite stays local and its data is never uploaded automatically. Vercel production disables simulated payments. The old publish-only registry variables are unused.
+
+Check `/api/health` for process health, `/api/ready` for database access and configuration, and `/api/agents` for live listing reads. Readiness reports whether a Gemini key is present. A successful PDF order is needed to verify model access.
+
+The public beta uses shared PostgreSQL limits of 15 uploads per minute, 64 MiB per UTC day and 25 PDF run attempts per UTC day. The web form caps uploads at 4 MiB. Uploads are cleared on success, settlement or when a later upload triggers cleanup after 24 hours. Running jobs are excluded from cleanup. Results and filenames persist. Use synthetic data. Order access and submitted transaction links are stored in the buyer's browser.
+
+### Repeat the Testnet CSV check
+
+Run `cd backend` and then `.venv/bin/python check_testnet.py --live` with the registry and publisher configured in `backend/.env`. This generates an ephemeral buyer, uses Friendbot, submits a 10 Testnet XLM purchase and releases payment after verifying a CSV mean. Omitting `--live` uses local FastAPI but still signs real Testnet transactions. The script never saves the buyer's secret, so an interrupted order cannot be recovered by this script.
+
+For offline tests use `.venv/bin/python test_orders.py`. Set `TEST_DATABASE_URL` only to a disposable PostgreSQL database for integration tests.
+
+### Public purchase evidence
+
+The public FastAPI deployment processed both purchases with separate SDK-signed Testnet buyers. Publisher balance changes were checked after settlement.
+
+| Service | Escrow | Release | Verified result |
+| --- | --- | --- | --- |
+| DataMind AI | [Fund](https://stellar.expert/explorer/testnet/tx/35f22a40a1b08a128eac0a85c29dcb4056601d3f6cb2c20698f697fed5215e40) | [Release](https://stellar.expert/explorer/testnet/tx/5f0308b610d21276666d842a263504b29ed03eb49bb74fb88b39332218dae6e7) | Mean of 10 and 20 was 15. Publisher received 10 Testnet XLM. |
+| Document AI | [Fund](https://stellar.expert/explorer/testnet/tx/b5d4a2ebcc570aacad0129ab1fc2af6ce28e6e096354d930ba96baa3c06498c0) | [Release](https://stellar.expert/explorer/testnet/tx/143cc462579851fb610549667ef078fdee51ba170b96de810bfcc69446a41e25) | Gemini cited page 2 for the 10 XLM sample price. Publisher received 3 Testnet XLM. |
+
+Use `--live --pdf` for the second check. This sends the bundled sample PDF text to Gemini and can consume paid API quota.

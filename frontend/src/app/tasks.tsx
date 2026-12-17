@@ -31,7 +31,7 @@ export function price(amount: string) {
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const unavailable = process.env.NEXT_PUBLIC_API_URL
     ? "Check the configured API address and connection."
-    : "Check that FastAPI is running on port 8000, then retry.";
+    : "The marketplace API is unavailable. Please retry shortly.";
   const response = await fetch(api + path, init).catch(() => {
     throw Error(unavailable);
   });
@@ -73,8 +73,8 @@ export function Hire({
     setError("");
     try {
       const body = new FormData(form);
-      if ((body.get("file") as File).size > 5242880)
-        throw Error("Choose a file up to 5 MiB.");
+      if ((body.get("file") as File).size > 4194304)
+        throw Error("Choose a file up to 4 MiB.");
       body.set("agent", String(listing.agent));
       body.set("buyer", registry ? wallet : "");
       body.set("amount", listing.amount);
@@ -115,7 +115,7 @@ export function Hire({
             />
           </label>
           <p>
-            Up to 5 MiB ·{" "}
+            Up to 4 MiB ·{" "}
             {pdf
               ? "25 pages and 50,000 characters. Gemini receives extracted text and your question."
               : "UTF-8 with unique headers, up to 50 columns and 10,000 rows."}
@@ -131,8 +131,9 @@ export function Hire({
             </label>
           )}
           <p>
-            Use non-confidential files. The server stores your upload until
-            processing succeeds. Results are accessible from this browser.
+            Use non-confidential files. Run within 24 hours. Successful runs
+            clear the upload. Older uploads are cleared on later submissions.
+            Keep this browser’s data to access results.
           </p>
           <button
             className="btn"
@@ -173,6 +174,7 @@ function call(secret: string, action: string) {
 }
 function TaskCard({ secret, wallet }: { secret: string; wallet: string }) {
   const [task, setTask] = useState<Task>();
+  const [transactions, setTransactions] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -183,6 +185,12 @@ function TaskCard({ secret, wallet }: { secret: string; wallet: string }) {
       .then((t) => {
         if (active) {
           setTask(t);
+          const saved = localStorage.getItem("av-tx-" + t.id);
+          if (saved) {
+            setTransactions(saved.split(",").filter((v) =>
+              /^(fund|release|refund)-[a-f0-9]{64}$/.test(v),
+            ));
+          }
           setError("");
         }
       })
@@ -213,7 +221,18 @@ function TaskCard({ secret, wallet }: { secret: string; wallet: string }) {
       if (registry && action !== "run") {
         if (wallet !== task.buyer) throw Error("Reconnect the buyer wallet.");
         setMessage("Preparing transaction…");
-        setMessage(await escrow(task, action, setMessage));
+        setMessage(await escrow(task, action, (progress) => {
+          setMessage(progress);
+          const hash = progress.match(/[a-f0-9]{64}$/)?.[0];
+          if (!hash) return;
+          const history = [...transactions, action + "-" + hash];
+          setTransactions(history);
+          try {
+            localStorage.setItem("av-tx-" + task.id, history.join(","));
+          } catch {
+            // Continue polling the submitted transaction even if storage is full.
+          }
+        }));
         result = await call(secret, "status");
       } else result = await call(secret, action);
       setTask(result);
@@ -251,6 +270,19 @@ function TaskCard({ secret, wallet }: { secret: string; wallet: string }) {
               {price(task.amount)} · {status}
             </strong>
           </div>
+          {registry && <small>Publisher · {task.owner}</small>}
+          {transactions.map((entry) => {
+            const [action, hash] = entry.split("-");
+            return (
+              <p key={entry}>
+                Submitted {action} ·{" "}
+                <a href={"https://stellar.expert/explorer/testnet/tx/" + hash}
+                   target="_blank" rel="noopener noreferrer">
+                  {hash.slice(0, 12)}…{hash.slice(-8)} ↗
+                </a>
+              </p>
+            );
+          })}
           {task.answer && <div className="paper answer">{task.answer}</div>}
           {task.error && <p>{task.error}</p>}
           {task.refund_at > 0 && (
