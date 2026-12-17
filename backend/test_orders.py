@@ -1,0 +1,81 @@
+"""Offline order lifecycle checks. Run with python test_orders.py."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+from langchain_core.messages import AIMessage
+from stellar_sdk import Address, Keypair, scval
+
+from app.main import app
+from app import orders
+
+client = TestClient(app)
+root = Path(__file__).parent
+
+
+def create(agent, amount, filename, buyer="", data=None):
+    return client.post("/orders", data={"agent": agent, "amount": amount, "buyer": buyer},
+                       files={"file": (filename, data if data is not None else (root / filename).read_bytes())})
+
+
+def action(secret, name, code=200):
+    r = client.post("/orders/" + name, headers={"Authorization": "Bearer " + secret})
+    assert r.status_code == code, r.text
+    return r.json()
+
+
+with TemporaryDirectory() as folder, patch.object(orders, "DB", Path(folder) / "db"), \
+        patch.multiple(orders, REGISTRY="", PUBLISHER=""), \
+        patch.dict(orders.os.environ, GEMINI_API_KEY="offline"), \
+        patch.object(orders.document_agent, "ChatGoogleGenerativeAI") as model:
+    model.return_value.invoke.return_value = AIMessage(content="10 XLM [p. 2]")
+    action("unknown", "status", 404)
+    assert create(2, "1", "sample.csv").status_code == 409
+    assert create(2, "100000000", "sample.csv", data=b"a,b\n1,2,3").status_code == 422
+    for item in client.get("/agents").json():
+        pdf = item["agent"] == 3
+        r = create(item["agent"], item["amount"], "sample.pdf" if pdf else "sample.csv")
+        assert r.status_code == 200, r.text
+        secret = r.json()["secret"]
+        action(secret, "run", 409)
+        assert action(secret, "fund")["status"] == "Funded"
+        action(secret, "fund", 409)
+        action(secret, "release", 409)
+        ready = action(secret, "run")
+        assert ready["status"] == "Ready", ready
+        assert ("[p. 2]" if pdf else "mean 100") in ready["answer"]
+        assert "input" not in ready
+        action(secret, "run", 409)
+        assert action(secret, "release")["status"] == "Released"
+        assert action(secret, "status")["answer"] == ready["answer"]
+        action(secret, "refund", 409)
+    for retry in (True, False):
+        secret = create(3, "30000000", "sample.pdf").json()["secret"]
+        action(secret, "fund")
+        model.return_value.invoke.side_effect = RuntimeError()
+        assert action(secret, "run")["status"] == "Failed"
+        model.return_value.invoke.side_effect = None
+        if retry:
+            assert action(secret, "run")["status"] == "Ready"
+        else:
+            assert action(secret, "refund")["status"] == "Refunded"
+            action(secret, "run", 409)
+
+    buyer, owner = (Keypair.random().public_key for _ in range(2))
+    with patch.multiple(orders, REGISTRY="contract", PUBLISHER=owner), patch.object(orders, "ledger") as rpc:
+        rpc.return_value = {"name": "CSV", "active": True, "price_stroops": 123}
+        secret = create(2, "123", "sample.csv", buyer).json()["secret"]
+        rpc.return_value = None
+        action(secret, "fund", 409)
+        action(secret, "run", 409)
+        nonce = action(secret, "status")["id"]
+        assert rpc.call_args.args[0] == scval.to_vec([scval.to_address(buyer), scval.to_bytes(bytes.fromhex(nonce))])
+        rpc.return_value = dict(owner=Address(owner), id=2, amount=1, status=0, refund_at=3600)
+        action(secret, "run", 409)
+        rpc.return_value["amount"] = 123
+        assert action(secret, "run")["status"] == "Ready"
+        action(secret, "release", 409)
+        rpc.return_value["status"] = 1
+        assert action(secret, "status")["status"] == "Released"
+print("PASS: shared orders, funding checks, execution, settlement, retry and refund")
