@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.document_agent import router as document_router
+from app import orders
 
 app = FastAPI(
     title="AgentVerse API",
@@ -31,7 +31,9 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-app.include_router(document_router)
+app.include_router(orders.router)
+if not orders.REGISTRY:
+    app.include_router(orders.document_agent.router)
 
 
 @app.get("/")
@@ -49,30 +51,3 @@ def health():
     return {
         "status": "healthy"
     }
-
-
-@app.get("/agents")
-def get_agents():
-    return [
-        {
-            "id": 1,
-            "name": "Research AI",
-            "price": 5,
-            "currency": "XLM",
-            "category": "Research"
-        },
-        {
-            "id": 2,
-            "name": "DataMind AI",
-            "price": 10,
-            "currency": "XLM",
-            "category": "Data Analysis"
-        },
-        {
-            "id": 3,
-            "name": "Document AI",
-            "price": 3,
-            "currency": "XLM",
-            "category": "Document Processing"
-        }
-    ]
