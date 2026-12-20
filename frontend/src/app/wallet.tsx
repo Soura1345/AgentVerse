@@ -20,7 +20,7 @@ export async function initializeWalletKit() {
 
           theme: {
             ...kit.SwkAppDarkTheme,
-            primary: "#8b5cf6",
+            primary: "#e8e8e8",
           },
         });
 

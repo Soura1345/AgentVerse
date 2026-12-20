@@ -1,18 +1,16 @@
 "use client";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import {
-  ArrowRight,
-  ChartColumn,
-  Check,
-  FileText,
-  Layers,
-  Sun,
+  ArrowUpRight,
+  Monitor,
   Moon,
+  Sun,
   Search,
-  Sparkles,
-  ShieldCheck,
+  X,
   Orbit,
+  ShieldCheck,
 } from "lucide-react";
+import { Signal } from "./signal";
 import WalletControl from "./wallet";
 import { Creator } from "./creator";
 
@@ -31,16 +29,24 @@ function subscribe(callback: () => void) {
 function route() {
   return location.hash.slice(1) || "market";
 }
+const themes = { system: Monitor, dark: Moon, light: Sun };
+type Theme = keyof typeof themes;
 function subscribeTheme(callback: () => void) {
   window.addEventListener("av-theme", callback);
-  return () => window.removeEventListener("av-theme", callback);
+  window.addEventListener("storage", callback);
+  return () => {
+    window.removeEventListener("av-theme", callback);
+    window.removeEventListener("storage", callback);
+  };
 }
-function readTheme() {
+function readTheme(): Theme {
   try {
-    return localStorage.getItem("av-theme") === "light";
+    const saved = localStorage.getItem("av-theme");
+    if (saved === "light" || saved === "dark") return saved;
   } catch {
-    return false;
+    // Use the device setting when storage is unavailable.
   }
+  return "system";
 }
 function home() {
   return "market";
@@ -48,7 +54,14 @@ function home() {
 export default function Home() {
   const view = useSyncExternalStore(subscribe, route, home);
   const [owner, setOwner] = useState("");
-  const light = useSyncExternalStore(subscribeTheme, readTheme, () => false);
+  const saved = useSyncExternalStore(
+    subscribeTheme,
+    readTheme,
+    () => "system" as const,
+  );
+  const [temporary, setTemporary] = useState<Theme>();
+  const theme = temporary ?? saved;
+  const [format, setFormat] = useState("All");
   const [retry, setRetry] = useState(0);
   const [agents, setAgents] = useState<Listing[]>([]);
   const [error, setError] = useState("");
@@ -78,17 +91,19 @@ export default function Home() {
       current = false;
     };
   }, [view, retry]);
-  const matches = agents.filter((a) =>
-    (a.name + " " + description(a.agent))
-      .toLowerCase()
-      .includes(query.toLowerCase().trim()),
+  const matches = agents.filter(
+    (a) =>
+      (format === "All" || format === (a.agent === 3 ? "PDF" : "CSV")) &&
+      (a.name + " " + description(a.agent))
+        .toLowerCase()
+        .includes(query.toLowerCase().trim()),
   );
   return (
-    <div className={"app " + (light ? "day" : "")}>
+    <div className="app" data-theme={theme}>
       <header>
         <div className="wrap row">
           <a href="#market" className="brand">
-            <Layers />
+            <span className="mark" aria-hidden="true" />
             AgentVerse
           </a>
           <nav>
@@ -100,22 +115,41 @@ export default function Home() {
               <a
                 href={"#" + id}
                 key={id}
-                aria-current={view === id ? "page" : undefined}
+                aria-current={
+                  view === id || (id === "market" && selected)
+                    ? "page"
+                    : undefined
+                }
               >
                 {label}
               </a>
             ))}
           </nav>
           <div className="tools">
-            <button
-              aria-label="Toggle theme"
-              onClick={() => {
-                localStorage.setItem("av-theme", light ? "dark" : "light");
-                window.dispatchEvent(new Event("av-theme"));
-              }}
-            >
-              {light ? <Moon /> : <Sun />}
-            </button>
+            <div className="themes" role="group" aria-label="Color theme">
+              {(Object.keys(themes) as Theme[]).map((mode) => {
+                const Icon = themes[mode];
+                return (
+                  <button
+                    key={mode}
+                    title={mode + " theme"}
+                    aria-label={mode + " theme"}
+                    aria-pressed={theme === mode}
+                    onClick={() => {
+                      try {
+                        localStorage.setItem("av-theme", mode);
+                        setTemporary(undefined);
+                        window.dispatchEvent(new Event("av-theme"));
+                      } catch {
+                        setTemporary(mode);
+                      }
+                    }}
+                  >
+                    <Icon />
+                  </button>
+                );
+              })}
+            </div>
             <WalletControl address={owner} setAddress={setOwner} />
           </div>
         </div>
@@ -131,70 +165,61 @@ export default function Home() {
           <>
             <div className="hero">
               <div>
-                <small className="pill">
-                  <Sparkles />
-                  {registry
-                    ? "Stellar Testnet marketplace"
-                    : "Demo marketplace · simulated escrow"}
+                <small className="signal-label">
+                  {registry ? "Stellar Testnet" : "Demo · simulated escrow"}
                 </small>
                 <h1>
-                  Find the right
+                  Find your
                   <br />
-                  <span>AI agent.</span>
+                  <span>AI agent</span>
                 </h1>
                 <p>
-                  Get cited answers from a PDF or explore a CSV. Review your
-                  results before releasing XLM.
+                  Ask questions about a PDF or analyze a CSV. Review the results
+                  before releasing XLM.
                 </p>
-                <div className="actions">
-                  <a className="btn" href="#workspace">
-                    View tasks <ArrowRight />
-                  </a>
-                  <a className="secondary" href="#creator">
-                    Create a listing
-                  </a>
-                </div>
-              </div>
-              <div className="preview panel">
-                <div className="row">
-                  <div className="brand">
-                    <FileText />
-                    Document AI
-                  </div>
-                  <small>Example run</small>
-                </div>
-                <div className="paper">
-                  <small>Sample.pdf · 2 pages</small>
-                  <h3>What is the listed price?</h3>
-                </div>
-                <div className="response">
-                  <Sparkles />
-                  <div>
-                    The listed price is <strong>10 XLM</strong>.<br />
-                    <small>Source · Page 2</small>
-                  </div>
-                </div>
-                <div className="row line">
-                  <span>
-                    <Check /> Analysis complete
-                  </span>{" "}
-                  <span>Ready for review</span>
-                </div>
-              </div>
-            </div>
-            <section className="directory">
-              <div className="row">
-                <h2>Explore agents</h2>
                 <label className="search">
                   <Search />
                   <input
                     aria-label="Search agents"
+                    type="search"
                     placeholder="Search agents"
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                   />
+                  {query && (
+                    <button
+                      type="button"
+                      aria-label="Clear search"
+                      onClick={() => setQuery("")}
+                    >
+                      <X />
+                    </button>
+                  )}
                 </label>
               </div>
+              <Signal />
+            </div>
+            <section className="directory">
+              <div className="row">
+                <h2>
+                  Explore agents{" "}
+                  <small>({String(matches.length).padStart(2, "0")})</small>
+                </h2>
+                <div className="filters" role="group" aria-label="File type">
+                  {["All", "PDF", "CSV"].map((type) => (
+                    <button
+                      key={type}
+                      aria-pressed={format === type}
+                      onClick={() => setFormat(type)}
+                    >
+                      {type}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {!error && !agents.length && (
+                <small role="status">[Loading agents…]</small>
+              )}
               {error && (
                 <p role="alert">
                   {error}{" "}
@@ -210,22 +235,29 @@ export default function Home() {
               )}
               <div className="grid3">
                 {matches.map(({ agent: id, name, amount, active }) => {
-                  const Icon = id === 3 ? FileText : ChartColumn;
+                  const pdf = id === 3;
                   return (
                     <article className="panel card" key={id}>
                       <div className="row">
-                        <div className={"icon i" + id}>
-                          <Icon />
-                        </div>
-                        <small>{active ? "Available" : "Inactive"}</small>
+                        <span
+                          className={"glyph " + (pdf ? "document" : "columns")}
+                          aria-hidden="true"
+                        />
+                        <small className={active ? "available" : ""}>
+                          {active ? "Available" : "Inactive"}
+                        </small>
                       </div>
-                      <h3>{name}</h3>
+                      <h3>
+                        {name} <small>{pdf ? "PDF" : "CSV"}</small>
+                      </h3>
                       <p>{description(id)}</p>
                       <div className="row line">
-                        <span>{price(amount)} / task</span>
+                        <span>
+                          {price(amount)} <small>/ task</small>
+                        </span>
                         {active && (
                           <a className="btn" href={"#hire-" + id}>
-                            Hire Agent <ArrowRight />
+                            Hire agent <ArrowUpRight />
                           </a>
                         )}
                       </div>
@@ -236,7 +268,14 @@ export default function Home() {
               {agents.length > 0 && !matches.length && (
                 <p>
                   No matching agents.{" "}
-                  <button onClick={() => setQuery("")}>Clear search</button>
+                  <button
+                    onClick={() => {
+                      setQuery("");
+                      setFormat("All");
+                    }}
+                  >
+                    Reset filters
+                  </button>
                 </p>
               )}
             </section>
