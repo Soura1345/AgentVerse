@@ -1,3 +1,4 @@
+import { checkWalletNetwork } from "./wallet-check";
 import { initializeWalletKit } from "./wallet";
 export const registry = process.env.NEXT_PUBLIC_REGISTRY_ID;
 export type Draft = {
@@ -89,6 +90,8 @@ async function submit(
     await import("@stellar/stellar-sdk");
   const server = new rpc.Server("https://soroban-testnet.stellar.org");
   const networkPassphrase = Networks.TESTNET;
+  const { StellarWalletsKit } = await initializeWalletKit();
+  await checkWalletNetwork(StellarWalletsKit, networkPassphrase);
   const source = await server.getAccount(owner);
   const tx = new TransactionBuilder(source, {
     fee: BASE_FEE,
@@ -98,7 +101,6 @@ async function submit(
     .setTimeout(120)
     .build();
   const prepared = await server.prepareTransaction(tx);
-  const { StellarWalletsKit } = await initializeWalletKit();
   progress("Review the Testnet transaction in your wallet.");
   const signed = await StellarWalletsKit.signTransaction(prepared.toXDR(), {
     address: owner,

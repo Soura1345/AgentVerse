@@ -1,3 +1,5 @@
+import { settleOnce, settled } from "./settlement";
+import { actionError } from "./wallet-check";
 import { useEffect, useState } from "react";
 import { ArrowRight, ShieldCheck, Upload, RefreshCw } from "lucide-react";
 import { registry, escrow } from "./registry";
@@ -88,7 +90,7 @@ export function Hire({
       );
       location.hash = "workspace";
     } catch (e) {
-      setError(String(e));
+      setError(actionError(e));
     } finally {
       setBusy(false);
     }
@@ -184,7 +186,8 @@ function TaskCard({ secret, wallet }: { secret: string; wallet: string }) {
     call(secret, "status")
       .then((t) => {
         if (active) {
-          setTask(t);
+          setTask((previous) => previous && settled(previous) ? previous : t);
+          setMessage("");
           const saved = localStorage.getItem("av-tx-" + t.id);
           if (saved) {
             setTransactions(saved.split(",").filter((v) =>
@@ -195,7 +198,7 @@ function TaskCard({ secret, wallet }: { secret: string; wallet: string }) {
         }
       })
       .catch((e) => {
-        if (active) setError(String(e));
+        if (active) setError(actionError(e));
       });
     return () => {
       active = false;
@@ -220,20 +223,36 @@ function TaskCard({ secret, wallet }: { secret: string; wallet: string }) {
       let result: Task;
       if (registry && action !== "run") {
         if (wallet !== task.buyer) throw Error("Reconnect the buyer wallet.");
-        setMessage("Preparing transaction…");
-        setMessage(await escrow(task, action, (progress) => {
-          setMessage(progress);
-          const hash = progress.match(/[a-f0-9]{64}$/)?.[0];
-          if (!hash) return;
-          const history = [...transactions, action + "-" + hash];
-          setTransactions(history);
-          try {
-            localStorage.setItem("av-tx-" + task.id, history.join(","));
-          } catch {
-            // Continue polling the submitted transaction even if storage is full.
-          }
-        }));
-        result = await call(secret, "status");
+        const submit = async (current: Task) => {
+          if (current.id !== task.id || current.buyer !== wallet ||
+              current.amount !== task.amount || current.owner !== task.owner ||
+              current.agent !== task.agent || current.registry !== task.registry)
+            throw Error("Order details changed. Refresh before continuing.");
+          setMessage("Preparing transaction…");
+          const confirmation = await escrow(current, action, (progress) => {
+            setMessage(progress);
+            const hash = progress.match(/[a-f0-9]{64}$/)?.[0];
+            if (!hash) return;
+            const history = [...transactions, action + "-" + hash];
+            setTransactions(history);
+            try {
+              localStorage.setItem("av-tx-" + task.id, history.join(","));
+            } catch {
+              // Continue polling the submitted transaction even if storage is full.
+            }
+          });
+          setMessage(confirmation);
+          return confirmation;
+        };
+        if (action === "fund") {
+          await submit(task);
+          result = await call(secret, "status");
+        } else {
+          setMessage("Checking escrow status…");
+          result = await settleOnce(action, () => call(secret, "status"), submit);
+          setMessage("");
+          if (settled(result)) setRefresh((n) => n + 1);
+        }
       } else result = await call(secret, action);
       setTask(result);
       if (action === "fund" && result.status === "Funded") {
@@ -243,7 +262,7 @@ function TaskCard({ secret, wallet }: { secret: string; wallet: string }) {
       }
     } catch (e) {
       setMessage("");
-      setError(String(e));
+      setError(actionError(e));
     } finally {
       setBusy(false);
     }
