@@ -25,7 +25,6 @@ def action(secret, name, code=200):
     return r.json()
 
 
-o
 with TemporaryDirectory() as folder, patch.object(orders, "DB", Path(folder) / "db"), \
         patch.multiple(orders, REGISTRY="", PUBLISHER=""), \
         patch.dict(orders.os.environ, GEMINI_API_KEY="offline", APP_ENV="test",

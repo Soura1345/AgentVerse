@@ -134,6 +134,7 @@ Restart the affected server after editing its environment file. Keep credentials
 | --- | --- | --- |
 | `backend/.env` | `GEMINI_API_KEY` | Required for live PDF analysis |
 | `backend/.env` | `GEMINI_MODEL` | Defaults to `gemini-3.6-flash` |
+| `backend/.env` | `GEMINI_FALLBACK_MODEL` | On timeout or temporary server failure, retry once with `gemini-3.1-flash-lite`. Set to an empty string to disable. |
 | `backend/.env` | `REGISTRY_ID`, `AGENT_PUBLISHER` | Testnet contract and publisher. Leave both unset for demo mode |
 | `frontend/.env.local` | `NEXT_PUBLIC_API_URL` | Optional direct API base URL. Setting it disables automatic API startup and the local proxy. |
 | `frontend/.env.local` | `NEXT_PUBLIC_REGISTRY_ID` | Testnet contract ID. Publishing stays disabled when unset |
