@@ -90,6 +90,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libdbus-1-dev pkg-config
       - run: |
           rustup toolchain install 1.100.1 --profile minimal --target wasm32v1-none
           rustup override set 1.100.1
