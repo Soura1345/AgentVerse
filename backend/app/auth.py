@@ -14,7 +14,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field
-from stellar_sdk import Keypair, Network, StrKey, TransactionEnvelope
+from stellar_sdk import Keypair, StrKey, TransactionEnvelope
 from stellar_sdk.sep.ed25519_public_key_signer import Ed25519PublicKeySigner
 from stellar_sdk.sep.stellar_web_authentication import (
     build_challenge_transaction, read_challenge_transaction,
@@ -24,8 +24,9 @@ from stellar_sdk.sep.stellar_web_authentication import (
 from app import orders
 from app.storage import database, reserve, transaction
 
-PASSPHRASE = Network.TESTNET_NETWORK_PASSPHRASE
-NETWORK = "testnet"
+from app.network import CHAIN
+PASSPHRASE = CHAIN.passphrase
+NETWORK = CHAIN.network
 COOKIE = "__Host-av-session"
 CHALLENGE_SECONDS = 180
 SESSION_SECONDS = 900
@@ -98,7 +99,7 @@ def challenge(account: str, home_domain: str | None = None):
 
 def authority(account):
     try:
-        response = httpx.get("https://horizon-testnet.stellar.org/accounts/" + account, timeout=5)
+        response = httpx.get(CHAIN.horizon+"/accounts/" + account, timeout=5)
         if response.status_code == 404:
             raise HTTPException(401, "Fund your account on Stellar Testnet first.")
         response.raise_for_status()

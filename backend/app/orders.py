@@ -17,31 +17,26 @@ from fastapi import (
 )
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
-from stellar_sdk import SorobanServer, StrKey, scval, xdr
+from stellar_sdk import SorobanServer, scval, xdr
 
+from app.network import CHAIN,preflight
 from app import csv_agent, reports, auth, catalog, history, jobs, uploads
 from app.storage import check_upload, database, reserve
 
 router = APIRouter()
 DB = Path(__file__).resolve().parents[1] / "orders.sqlite"
-REGISTRY = os.getenv("REGISTRY_ID", "")
-ESCROW_V2 = os.getenv("ESCROW_V2_ID", "")
-if ESCROW_V2 and (
-    not REGISTRY or not StrKey.is_valid_contract(ESCROW_V2) or ESCROW_V2 == REGISTRY
-):
-    raise RuntimeError("Configure a separate Testnet v2 contract and listing registry.")
-PUBLISHER = os.getenv("AGENT_PUBLISHER", "")
-if (REGISTRY or PUBLISHER) and not (
-    StrKey.is_valid_contract(REGISTRY) and StrKey.is_valid_ed25519_public_key(PUBLISHER)
-):
-    raise RuntimeError(
-        "Set REGISTRY_ID to a contract ID and AGENT_PUBLISHER to a public account address."
-    )
+REGISTRY = CHAIN.registry
+ESCROW_V2 = CHAIN.escrow
+PUBLISHER = CHAIN.publisher
+
+@router.get("/network")
+def network_config():
+    return preflight()
 
 
 def ledger(key, registry=None):
     try:
-        with SorobanServer("https://soroban-testnet.stellar.org") as server:
+        with SorobanServer(CHAIN.rpc) as server:
             entry = server.get_contract_data(registry or REGISTRY, key)
             if entry is None:
                 return None
@@ -225,7 +220,7 @@ def sync(db, order):
                     or escrow["nonce"].hex() != nonce
                     or escrow["fee"] != 0
                     or escrow["asset"].address
-                    != "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC"
+                    != CHAIN.asset
                 ):
                     raise HTTPException(409, "Unexpected escrow terms.")
                 order["deadline"] = escrow["deadline"]
@@ -395,6 +390,7 @@ def import_receipt(nonce: str, body: Receipt, request: Request):
 def funding_check(db, order):
     if order["expired"] or order["status"] != "Awaiting funding":
         raise HTTPException(409, "Upload expired or payment already processed.")
+    preflight()
     if order["listing_registry"] != REGISTRY:
         raise HTTPException(409, "Listing registry changed. Create a new order.")
     catalog.quote(
@@ -494,6 +490,7 @@ def handle(action: str, request: Request, authorization: str = Header()):
 
 def public(order):
     return {
+        "network":order["network"],
         "structured": json.loads(order["structured"])
         if order["answer"] and order["structured"]
         else None,

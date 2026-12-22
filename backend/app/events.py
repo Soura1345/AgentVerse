@@ -9,6 +9,7 @@ from app.storage import database, transaction
 
 
 def ingest(contract, start=None):
+    if not contract or contract!=orders.ESCROW_V2:raise ValueError("Unconfigured indexer contract")
     with database(orders.DB) as db, SorobanServer(history.RPC) as server:
         checkpoint = db.execute(
             "SELECT * FROM index_cursors WHERE network='testnet' AND registry=?", (contract,)

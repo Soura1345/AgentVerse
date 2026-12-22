@@ -5,6 +5,8 @@ from app.events import ingest
 from app.storage import database
 
 if __name__ == "__main__":
+    from app.network import preflight
+    preflight()
     if not orders.REGISTRY:
         raise SystemExit("Set REGISTRY_ID.")
     while orders.ESCROW_V2 and ingest(orders.ESCROW_V2) == 100:

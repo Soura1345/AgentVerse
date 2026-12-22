@@ -1,3 +1,4 @@
+import {chain} from "./network.ts"
 type Kit = typeof import("@stellar-wallets-kit/kit").StellarWalletsKit;
 
 export type Session = {
@@ -48,16 +49,16 @@ export async function validateChallenge(
   home: string,
   web: string,
 ) {
-  const { WebAuth, Networks } = await import("@stellar/stellar-sdk");
+  const { WebAuth } = await import("@stellar/stellar-sdk");
   const { tx, clientAccountID, memo } = WebAuth.readChallengeTx(
-    challenge.transaction, signer, Networks.TESTNET, home, web,
+    challenge.transaction, signer, chain.passphrase, home, web,
   );
   const now = Date.now() / 1000;
   const start = Number(tx.timeBounds?.minTime);
   const end = Number(tx.timeBounds?.maxTime);
   const domain = tx.operations[1];
   if (
-    challenge.network_passphrase !== Networks.TESTNET ||
+    challenge.network_passphrase !== chain.passphrase ||
     clientAccountID !== account || memo !== null ||
     !(start <= now && now < end && end - start <= 180) ||
     tx.operations.length !== 2 || domain.type !== "manageData" ||
@@ -67,15 +68,15 @@ export async function validateChallenge(
 }
 
 export async function assertWallet(kit: Kit, account: string) {
-  const { Networks } = await import("@stellar/stellar-sdk");
+
   const state = kit.instance.getSnapshot();
-  if (state.activeAddress !== account || state.selectedNetwork !== Networks.TESTNET)
+  if (state.activeAddress !== account || state.selectedNetwork !== chain.passphrase)
     throw Error("Wallet changed. Reconnect on Stellar Testnet.");
   // Signing in requires a live network check. Payment adapters remain independent.
   const network = await kit.getNetwork().catch(() => {
     throw Error("Use a wallet that can report its current Stellar network.");
   });
-  if (network.networkPassphrase !== Networks.TESTNET)
+  if (network.networkPassphrase !== chain.passphrase)
     throw Error("Switch your wallet to Stellar Testnet.");
   if (kit.selectedModule.productId === "varial") {
     const { address } = await kit.selectedModule.getAddress({ skipRequestAccess: true });
@@ -85,13 +86,13 @@ export async function assertWallet(kit: Kit, account: string) {
 
 export async function signIn(kit: Kit, account: string): Promise<Session> {
   if (location.protocol !== "https:") throw Error("Wallet sign-in requires HTTPS.");
-  const { Networks, StellarToml, StrKey, Transaction } = await import("@stellar/stellar-sdk");
+  const { StellarToml, StrKey, Transaction } = await import("@stellar/stellar-sdk");
   if (!StrKey.isValidEd25519PublicKey(account))
     throw Error("Sign in with a classic Stellar G account.");
   await assertWallet(kit, account);
   const home = process.env.NEXT_PUBLIC_SEP10_HOME_DOMAIN || location.host;
   const metadata = await StellarToml.Resolver.resolve(home, { timeout: 5000 });
-  if (!metadata.SIGNING_KEY || metadata.NETWORK_PASSPHRASE !== Networks.TESTNET ||
+  if (!metadata.SIGNING_KEY || metadata.NETWORK_PASSPHRASE !== chain.passphrase ||
       metadata.WEB_AUTH_ENDPOINT !== location.origin + "/api/auth/challenge")
     throw Error("The published wallet sign-in settings do not match this site.");
   const params = new URLSearchParams({ account, home_domain: home });
@@ -99,9 +100,9 @@ export async function signIn(kit: Kit, account: string): Promise<Session> {
   const original = await validateChallenge(challenge, account, metadata.SIGNING_KEY, home, location.host);
   await assertWallet(kit, account);
   const { signedTxXdr } = await kit.signTransaction(challenge.transaction, {
-    address: account, networkPassphrase: Networks.TESTNET,
+    address: account, networkPassphrase: chain.passphrase,
   });
-  const signed = new Transaction(signedTxXdr, Networks.TESTNET);
+  const signed = new Transaction(signedTxXdr, chain.passphrase);
   const signedHash = signed.hash();
   if (!original.hash().every((byte, i) => byte === signedHash[i]))
     throw Error("The wallet returned a different sign-in request.");

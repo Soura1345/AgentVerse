@@ -3,13 +3,14 @@
 import time
 
 from fastapi import HTTPException
-from stellar_sdk import Address, Network, SorobanServer, TransactionEnvelope, scval
+from stellar_sdk import Address, SorobanServer, TransactionEnvelope, scval
 
-RPC = "https://soroban-testnet.stellar.org"
+from app.network import CHAIN
+RPC = CHAIN.rpc
 
 
 def invocation(xdr):
-    env = TransactionEnvelope.from_xdr(xdr, Network.TESTNET_NETWORK_PASSPHRASE)
+    env = TransactionEnvelope.from_xdr(xdr, CHAIN.passphrase)
     (op,) = env.transaction.operations
     call = op.host_function.invoke_contract
     return (
@@ -76,7 +77,7 @@ def record(db, order, action, tx_hash, status="pending", ledger=None):
 def register(db, order, action, envelope):
     try:
         tx = TransactionEnvelope.from_xdr(
-            envelope, Network.TESTNET_NETWORK_PASSPHRASE
+            envelope, CHAIN.passphrase
         ).transaction
         if (
             tx.source.account_id != order["buyer"]
@@ -138,7 +139,7 @@ def capture(db, order, tx):
         or not tx.create_at
     ):
         return
-    asset = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC"
+    asset = CHAIN.asset
     for operation in tx.events.contract_events_xdr or []:
         for raw in operation:
             event = xdr.ContractEvent.from_xdr(raw)

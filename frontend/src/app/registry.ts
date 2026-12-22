@@ -1,7 +1,9 @@
 import { checkWalletNetwork } from "./wallet-check";
 import { initializeWalletKit } from "./wallet";
-export const registry = process.env.NEXT_PUBLIC_REGISTRY_ID;
-export const escrowV2 = process.env.NEXT_PUBLIC_ESCROW_V2_ID;
+import { chain, label, verifyDeployment } from "./network";
+import { assertWallet } from "./auth-client";
+export const registry = chain.registry;
+export const escrowV2 = chain.escrow;
 export type Draft = {
   id: number;
   name: string;
@@ -39,7 +41,15 @@ export async function publish(
       },
     ),
   );
-  return submit(owner, operation, progress);
+  return submit(
+    owner,
+    operation,
+    progress,
+    "Publish listing at " +
+      draft.price +
+      " XLM · no transfer · registry " +
+      registry,
+  );
 }
 
 export async function escrow(
@@ -51,13 +61,20 @@ export async function escrow(
     id: string;
     registry: string;
     registry_version: number;
+    network: string;
+    payment: string;
   },
   action: "fund" | "release" | "refund" | "accept" | "dispute" | "finalize",
   progress: (s: string) => void,
   beforeSend?: (envelope: string) => Promise<void>,
 ) {
   const target = order.registry_version === 2 ? escrowV2 : registry;
-  if (!target || target !== order.registry)
+  if (
+    order.network !== chain.network ||
+    ![1, 2].includes(order.registry_version) ||
+    !target ||
+    target !== order.registry
+  )
     throw Error("Registry configuration mismatch.");
   const { Address, Contract, nativeToScVal, xdr } =
     await import("@stellar/stellar-sdk");
@@ -84,19 +101,44 @@ export async function escrow(
             nonce,
             nativeToScVal(action === "refund"),
           );
-  return submit(order.buyer, operation, progress, beforeSend);
+  const refund =
+    action === "refund" ||
+    (action === "finalize" && order.payment !== "Delivered");
+  const recipient =
+    action === "fund"
+      ? target
+      : action === "dispute"
+        ? "No transfer, held by " + target
+        : refund
+          ? order.buyer
+          : order.owner;
+  const digits = order.amount.padStart(8, "0");
+  const summary =
+    action +
+    " · " +
+    digits.slice(0, -7) +
+    "." +
+    digits.slice(-7) +
+    " XLM · recipient " +
+    recipient +
+    " · publisher " +
+    order.owner;
+  return submit(order.buyer, operation, progress, summary, beforeSend);
 }
 
 async function submit(
   owner: string,
   operation: import("@stellar/stellar-sdk").xdr.Operation,
+
   progress: (s: string) => void,
+  summary: string,
   beforeSend?: (envelope: string) => Promise<void>,
 ) {
-  const { rpc, Networks, TransactionBuilder, BASE_FEE } =
+  const { rpc, TransactionBuilder, BASE_FEE } =
     await import("@stellar/stellar-sdk");
-  const server = new rpc.Server("https://soroban-testnet.stellar.org");
-  const networkPassphrase = Networks.TESTNET;
+  const server = new rpc.Server(chain.rpc);
+  await verifyDeployment((await server.getNetwork()).passphrase);
+  const networkPassphrase = chain.passphrase;
   const { StellarWalletsKit } = await initializeWalletKit();
   await checkWalletNetwork(StellarWalletsKit, networkPassphrase);
   const source = await server.getAccount(owner);
@@ -108,6 +150,18 @@ async function submit(
     .setTimeout(120)
     .build();
   const prepared = await server.prepareTransaction(tx);
+  if (
+    !window.confirm(
+      label +
+        " · " +
+        summary +
+        " · source " +
+        owner +
+        " · network fees apply. Continue to wallet?",
+    )
+  )
+    throw Error("Signature cancelled. Nothing submitted.");
+  await assertWallet(StellarWalletsKit, owner);
   progress("Review the Testnet transaction in your wallet.");
   const signed = await StellarWalletsKit.signTransaction(prepared.toXDR(), {
     address: owner,
@@ -120,6 +174,7 @@ async function submit(
   const signedHash = envelope.hash();
   if (!prepared.hash().every((byte, i) => byte === signedHash[i]))
     throw Error("Wallet returned a different transaction.");
+  await assertWallet(StellarWalletsKit, owner);
   await beforeSend?.(prepared.toXDR());
   const result = await server.sendTransaction(envelope);
   if (!["PENDING", "DUPLICATE"].includes(result.status))

@@ -1,3 +1,4 @@
+import {label} from "./network";
 import { Report } from "./support";
 import { useEffect, useState } from "react";
 import { publish, registry } from "./registry";
@@ -218,7 +219,7 @@ export function Creator({ owner }: { owner: string }) {
               name="active"
               defaultChecked={editing.active}
             />
-            Active on Testnet
+            Active on {label}
           </label>
           <button className="btn" disabled={busy}>
             Save and preview
@@ -316,7 +317,7 @@ export function Creator({ owner }: { owner: string }) {
                       "publish",
                       saved,
                     );
-                    setStatus("Verified on Testnet · " + result.moderation);
+                    setStatus("Verified on "+label+" · " + result.moderation);
                   })
                 }
               >
@@ -330,7 +331,7 @@ export function Creator({ owner }: { owner: string }) {
                       "publish",
                       saved,
                     );
-                    setStatus("Verified on Testnet · " + result.moderation);
+                    setStatus("Verified on "+label+" · " + result.moderation);
                   })
                 }
               >

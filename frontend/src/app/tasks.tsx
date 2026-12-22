@@ -12,6 +12,7 @@ import {
 import { actionError } from "./wallet-check";
 import { useEffect, useState, useRef } from "react";
 import { ArrowRight, ShieldCheck, Upload, RefreshCw } from "lucide-react";
+import {chain,label} from "./network";
 import { registry, escrow, escrowV2 } from "./registry";
 
 const api = registry
@@ -37,7 +38,7 @@ export type Listing = {
   owner: string;
 };
 type Task = Omit<Listing, "active"> & {
-  buyer: string;
+  buyer: string; network:string;
   id: string;
   status: string;
   answer: string;
@@ -233,7 +234,7 @@ export function Hire({
         <aside className="panel">
           <small>
             <ShieldCheck />{" "}
-            {registry ? "Stellar Testnet" : "Demo · simulated escrow"}
+            {registry ? label : "Demo · simulated escrow"}
           </small>
           <h2>{price(listing.amount)}</h2>
           <p>{listing.description}</p>
@@ -464,7 +465,7 @@ function TaskCard({ secret, wallet }: { secret: string; wallet: string }) {
                   {confirmation} · {action} {ledger ? "· ledger " + ledger : ""}{" "}
                   ·{" "}
                   <a
-                    href={"https://stellar.expert/explorer/testnet/tx/" + hash}
+                    href={chain.explorer+"/tx/" + hash}
                     target="_blank"
                     rel="noopener noreferrer"
                   >
@@ -648,7 +649,7 @@ export function Dashboard({ wallet }: { wallet: string }) {
   return (
     <section className="tasks">
       <small>
-        {registry ? "Stellar Testnet" : "Demo · simulated XLM payments"}
+        {registry ? label : "Demo · simulated XLM payments"}
       </small>
       <h1>Task dashboard</h1>
       {registry && wallet && (

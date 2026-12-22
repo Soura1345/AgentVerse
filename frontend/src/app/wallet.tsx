@@ -1,5 +1,6 @@
 "use client";
 
+import {chain,label} from "./network";
 import { useState, useEffect, useRef } from "react";
 
 import { assertWallet, currentSession, logout, signIn, type Session } from "./auth-client";
@@ -18,7 +19,7 @@ export async function initializeWalletKit() {
       .then(([kit, modules]) => {
         kit.StellarWalletsKit.init({
           modules: modules.defaultModules(),
-          network: kit.Networks.TESTNET,
+          network: chain.passphrase as typeof kit.Networks.TESTNET,
 
           theme: {
             ...kit.SwkAppDarkTheme,
@@ -93,8 +94,8 @@ export default function WalletControl({
         setAddress(result.address);
         requestAnimationFrame(() => { if (menu.current) menu.current.open = true; });
       }
-    } catch (err) {
-      console.error("Wallet connection error:", err);
+    } catch {
+
 
       setError("Wallet connection failed or was cancelled.");
     } finally {
@@ -116,8 +117,8 @@ export default function WalletControl({
       setBalance("");
       setError("");
       setCopied(false);
-    } catch (err) {
-      console.error(err);
+    } catch {
+
       setError("Unable to disconnect wallet.");
     } finally {
       setLoading(false);
@@ -132,7 +133,7 @@ export default function WalletControl({
 
     async function setupWallet() {
       try {
-        const { StellarWalletsKit, KitEventType, Networks } = await initializeWalletKit();
+        const { StellarWalletsKit, KitEventType } = await initializeWalletKit();
 
         if (!active) return;
 
@@ -148,7 +149,7 @@ export default function WalletControl({
               if (!active || change !== revision || !saved) return;
               // The kit emits one initial snapshot. Every later change revokes
               // the previous session, even if the wallet quickly switches back.
-              if (change > 1 || saved.account !== next || event.payload.networkPassphrase !== Networks.TESTNET) {
+              if (change > 1 || saved.account !== next || event.payload.networkPassphrase !== chain.passphrase) {
                 await logout(saved);
               } else {
                 try {
@@ -163,8 +164,8 @@ export default function WalletControl({
             });
           },
         );
-      } catch (err) {
-        console.error("Wallet initialization error:", err);
+      } catch {
+        if(active)setError("Wallet initialization failed.");
       }
     }
 
@@ -219,7 +220,7 @@ export default function WalletControl({
         setBalance("");
 
         const response = await fetch(
-          `https://horizon-testnet.stellar.org/accounts/${encodeURIComponent(address)}`,
+          `${chain.horizon}/accounts/${encodeURIComponent(address)}`,
           {
             signal: controller.signal,
             cache: "no-store",
@@ -285,7 +286,7 @@ export default function WalletControl({
             {address.slice(0, 5)}…{address.slice(-4)}
           </summary>
           <div className="panel menu">
-            <small>Stellar Testnet</small>
+            <small>{label}</small>
             <h3>
               {balanceLoading
                 ? "Refreshing…"
@@ -301,7 +302,7 @@ export default function WalletControl({
               </>
             ) : (
               <div className="wallet-profile">
-                Sign a one-time request to verify your wallet for 15 minutes.
+                Sign a one-time request for {location.host} on {label} to verify your wallet for 15 minutes.
                 It stays off the ledger, costs no XLM and authorizes no payment.
                 <button className="btn" onClick={authenticate} disabled={loading}>
                   {loading ? "Please wait…" : "Sign in with wallet"}

@@ -22,6 +22,9 @@ from app.uploads import BodyLimit
 
 @asynccontextmanager
 async def lifespan(app):
+    if orders.REGISTRY:
+        from fastapi.concurrency import run_in_threadpool
+        await run_in_threadpool(orders.preflight)
     # Local SQLite demos have no process supervisor.
     stop = threading.Event()
     if (
@@ -77,6 +80,7 @@ async def session_guard(request: Request, call_next):
     response = await call_next(request)
     if auth_path or request.url.path.startswith(
         (
+            "/network","/api/network",
             "/community",
             "/api/community",
             "/orders",

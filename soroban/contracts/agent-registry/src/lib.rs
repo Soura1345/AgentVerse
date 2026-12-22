@@ -1,4 +1,6 @@
 #![no_std]
+#[path = "../../testnet.rs"]
+mod testnet;
 use soroban_sdk::{contract, contractimpl, contracttype, token, Address, BytesN, Env, String};
 
 #[contracttype]
@@ -22,10 +24,7 @@ pub struct Order {
 // Pin the native asset so callers cannot fund orders with another token.
 #[cfg(not(test))]
 fn xlm(env: &Env) -> Address {
-    Address::from_str(
-        env,
-        "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
-    )
+    testnet::native(env)
 }
 
 #[cfg(test)]

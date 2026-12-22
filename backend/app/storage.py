@@ -30,6 +30,10 @@ def database(path):
             with psycopg.connect(
                 url, autocommit=True, row_factory=dict_row, connect_timeout=5, prepare_threshold=None
             ) as conn:
+                from app.network import CHAIN,STAGE
+                binding=conn.execute("SELECT network,stage,registry,publisher,escrow FROM deployment WHERE singleton=1").fetchone()
+                if (binding and tuple(binding.values())!=(CHAIN.network,STAGE,CHAIN.registry,CHAIN.publisher,CHAIN.escrow)) or (not binding and STAGE in ("preview","production")):
+                    raise HTTPException(503,"Database deployment mismatch.")
                 yield PostgresOrders(conn)
         elif os.getenv("VERCEL") or os.getenv("APP_ENV") == "production":
             raise HTTPException(503, "Order storage is not configured.")

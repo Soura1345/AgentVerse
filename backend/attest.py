@@ -47,6 +47,8 @@ def deliver(alias):
 
 
 if __name__ == "__main__":
+    from app.network import preflight
+    preflight()
     parser = argparse.ArgumentParser()
     parser.add_argument("--delivery-alias", required=True)
     deliver(parser.parse_args().delivery_alias)

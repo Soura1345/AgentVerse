@@ -1,4 +1,6 @@
 #![no_std]
+#[path = "../../testnet.rs"]
+mod testnet;
 use soroban_sdk::{
     contract, contractevent, contractimpl, contracttype, symbol_short, token, Address, BytesN, Env,
     IntoVal, String,
@@ -145,10 +147,7 @@ impl Escrow {
             "stale quote"
         );
         #[cfg(not(test))]
-        let asset = Address::from_str(
-            &env,
-            "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
-        );
+        let asset = testnet::native(&env);
         #[cfg(test)]
         let asset: Address = env.storage().instance().get(&1u32).unwrap();
         let p = Purchase {

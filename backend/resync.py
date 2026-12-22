@@ -6,6 +6,8 @@ from app import catalog, orders
 from app.storage import database
 
 if __name__ == "__main__":
+    from app.network import preflight
+    preflight()
     parser = argparse.ArgumentParser()
     parser.add_argument("--approve", nargs=3, metavar=("PUBLISHER", "ID", "REVISION"))
     args = parser.parse_args()

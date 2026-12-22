@@ -36,11 +36,11 @@ def claim(db):
     with transaction(db):
         row = db.execute(
             """UPDATE worker_jobs SET state='Running',lease_token=?,lease_until=?,claims=claims+1
-            WHERE (order_id,attempt) IN (SELECT order_id,attempt FROM worker_jobs
-                WHERE state IN ('Queued','Running') AND lease_until<=?
+            WHERE (order_id,attempt) IN (SELECT order_id,j.attempt FROM worker_jobs j JOIN orders o ON j.order_id=o.id
+                WHERE o.network=? AND COALESCE(o.registry,'') IN (?,?) AND state IN ('Queued','Running') AND lease_until<=?
                 ORDER BY created,order_id LIMIT 1)
             AND state IN ('Queued','Running') AND lease_until<=? RETURNING *""",
-            (token, now + LEASE, now, now),
+            (token, now + LEASE, "testnet" if orders.REGISTRY else "simulated", orders.REGISTRY,orders.ESCROW_V2 or orders.REGISTRY,now, now),
         ).fetchone()
         if not row:
             return None
