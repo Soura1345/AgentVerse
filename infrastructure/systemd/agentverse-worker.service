@@ -1,0 +1,9 @@
+[Service]
+User=agentverse
+WorkingDirectory=/opt/agentverse/backend
+EnvironmentFile=/etc/agentverse/backend.env
+ExecStart=/opt/agentverse/backend/.venv/bin/python worker.py
+Restart=always
+RestartSec=5
+[Install]
+WantedBy=multi-user.target

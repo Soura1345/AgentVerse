@@ -1,7 +1,7 @@
 import { currentSession } from "./auth-client";
 import { settleOnce, settled } from "./settlement";
 import { actionError } from "./wallet-check";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { ArrowRight, ShieldCheck, Upload, RefreshCw } from "lucide-react";
 import { registry, escrow } from "./registry";
 
@@ -29,6 +29,7 @@ type Task = Omit<Listing, "active"> & {
   error: string;
   refund_at: number;
   expired: boolean;
+  payment:string; execution:string; attempt:number;
   transactions: {action:string; tx_hash:string; confirmation:string; ledger?:number}[];
 };
 export function price(amount: string) {
@@ -295,12 +296,19 @@ function TaskCard({ secret, wallet }: { secret: string; wallet: string }) {
     setTimeout(()=>URL.revokeObjectURL(link.href), 1000);
   }
   const status = task?.status;
+  const delay = useRef(750);
   const pending = task?.transactions.some(tx => tx.confirmation === "pending");
   useEffect(() => {
-    if (!pending || busy) return;
-    const timer = setTimeout(() => setRefresh(n=>n+1), 5000);
+    if (busy || (!pending && status!=="Queued" && status!=="Running")) {
+      delay.current=750;
+      return;
+    }
+    const timer = setTimeout(() => {
+      delay.current=Math.min(12000,delay.current*1.7);
+      setRefresh(n=>n+1);
+    },delay.current);
     return () => clearTimeout(timer);
-  }, [pending, busy, task]);
+  }, [pending, busy, task, status, refresh]);
   return (
     <article className="panel">
       <div className="row">
@@ -322,6 +330,7 @@ function TaskCard({ secret, wallet }: { secret: string; wallet: string }) {
               {price(task.amount)} · {status}
             </strong>
           </div>
+          <small>Payment · {task.payment} · Execution · {task.execution} · Attempt {task.attempt}</small>
           {registry && <small>Publisher · {task.owner}</small>}
           {task.transactions.map(({action,tx_hash:hash,confirmation,ledger}) => {
             return (
@@ -432,7 +441,7 @@ export function Dashboard({ wallet }: { wallet: string }) {
       {registry && wallet && <div className="row">
         <select aria-label="Task status" value={filter} onChange={e=>{setOffset(0);setFilter(e.target.value);}}>
           <option value="">All tasks</option>
-          {["Awaiting funding","Funded","Running","Ready","Failed","Released","Refunded"].map(s=><option key={s}>{s}</option>)}
+          {["Awaiting funding","Funded","Queued","Running","Ready","Failed","Released","Refunded"].map(s=><option key={s}>{s}</option>)}
         </select>
         <button onClick={()=>setRefresh(n=>n+1)}>Refresh tasks</button>
         <button disabled={!offset} onClick={()=>setOffset(offset-10)}>Previous</button>

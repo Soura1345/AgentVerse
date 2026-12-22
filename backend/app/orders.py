@@ -10,7 +10,7 @@ from stellar_sdk import SorobanServer, StrKey, scval, xdr
 
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
-from app import document_agent, auth, history, uploads, catalog
+from app import document_agent, auth, history, uploads, catalog, jobs
 
 from app.storage import check_upload, database, reserve
 
@@ -80,7 +80,7 @@ def create(request: Request, agent: int = Form(), amount: str = Form(),
     nonce = hashlib.sha256(secret.encode()).hexdigest()
     with database(DB) as db:
         db.execute("""INSERT INTO orders (id, registry, owner, buyer, agent, name, amount,
-                   filename, question, input, verified_buyer, upload_id, upload_expires, filename_expires, result_expires, template, listing_version, parameters, execution_version, status, started, answer, error) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'Awaiting funding',0,'','')""",
+                   filename, question, input, verified_buyer, upload_id, upload_expires, filename_expires, result_expires, template, listing_version, parameters, execution_version, payment, execution, status, started, answer, error) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'Awaiting funding','Idle','Awaiting funding',0,'','')""",
                    (nonce, REGISTRY, publisher, buyer, agent, item["name"], amount,
                     file.filename, question, data, buyer or None, secrets.token_hex(24),
                     now+86400, now+604800, now+2592000, item["template"], revision,
@@ -130,14 +130,11 @@ def sync(db, order):
             order["refund_at"] = escrow["refund_at"] if escrow["status"] == 0 else 0
             if escrow["status"] in (1, 2):
                 order["status"] = {1: "Released", 2: "Refunded"}[escrow["status"]]
-                db.execute("UPDATE orders SET status=?, input=NULL, question='' WHERE id=?", (order["status"], nonce))
+                order["payment"] = order["status"]
+                db.execute("UPDATE orders SET status=?, payment=?, input=NULL, question='' WHERE id=?", (order["status"], order["payment"], nonce))
             elif order["status"] == "Awaiting funding":
-                db.execute("UPDATE orders SET status='Funded' WHERE id=? AND status='Awaiting funding'", (nonce,))
-                order["status"] = "Funded"
-    if order["status"] == "Running" and time.time() - order["started"] > 600:
-        db.execute("UPDATE orders SET status='Failed' WHERE id=? AND status='Running' AND started=?",
-                   (nonce, order["started"]))
-        order["status"] = "Failed"
+                db.execute("UPDATE orders SET status='Funded',payment='Funded' WHERE id=? AND status='Awaiting funding'", (nonce,))
+                order["payment"] = order["status"] = "Funded"
     now = time.time()
     order["expired"] = order["input"] is None or order["upload_expires"] <= now
     if order["result_expires"] <= now:
@@ -167,7 +164,7 @@ def claim(body: Claim, request: Request):
             # Force a contract lookup even for a previously terminal order.
             original = order["status"]
             if original in ("Released", "Refunded"):
-                order["status"] = "Funded"
+                order["payment"] = order["status"] = "Funded"
             checked = sync(db, order)
             if original in ("Released", "Refunded") and checked["status"] != original:
                 raise HTTPException(409, "Cannot confirm the original settlement.")
@@ -263,21 +260,8 @@ def run(nonce: str, request: Request):
     with database(DB) as db:
         order = sync(db, owned(db, nonce, buyer))
         if order["status"] in ("Funded", "Failed"):
-            execute_ready(db, order)
+            jobs.enqueue(db, order)
         return public(sync(db, owned(db, nonce, buyer)))
-
-
-def execute_ready(db, order):
-    nonce, status = order["id"], order["status"]
-    if order["expired"]:
-        raise HTTPException(409, "Upload expired. Request a refund when available.")
-    if order["template"] == "pdf":
-        reserve(db, "documents", 86400, 25)
-    started = int(time.time())
-    claimed = db.execute("""UPDATE orders SET status='Running', started=?, error=''
-                            WHERE id=? AND status=?""", (started, nonce, status))
-    if claimed.rowcount:
-        execute(db, order, started)
 
 
 @router.post("/orders/{action}")
@@ -290,15 +274,15 @@ def handle(action: str, authorization: str = Header()):
         nonce = order["id"]
         status = order["status"]
         if action == "run" and status in ("Funded", "Failed"):
-            execute_ready(db, order)
+            jobs.enqueue(db, order)
         elif not REGISTRY and (action, status) in {
             ("fund", "Awaiting funding"), ("release", "Ready"), ("refund", "Failed")
         }:
             if action == "fund" and order["expired"]:
                 raise HTTPException(409, "Upload expired.")
             target = {"fund": "Funded", "release": "Released", "refund": "Refunded"}[action]
-            db.execute("""UPDATE orders SET status=?, input=CASE WHEN ?='Funded' THEN input ELSE NULL END
-                          WHERE id=? AND status=?""", (target, target, nonce, status))
+            db.execute("""UPDATE orders SET status=?, payment=?, input=CASE WHEN ?='Funded' THEN input ELSE NULL END
+                          WHERE id=? AND status=?""", (target, target, target, nonce, status))
         elif action == "status":
             return public(order)
         else:
@@ -309,21 +293,5 @@ def handle(action: str, authorization: str = Header()):
 def public(order):
     return {key: order[key] for key in (
         "id", "registry", "owner", "buyer", "agent", "name", "amount", "filename",
-        "status", "answer", "error", "refund_at", "transactions", "expired",
+        "status", "answer", "error", "refund_at", "transactions", "expired", "attempt", "payment", "execution",
     )}
-
-
-def execute(db, order, started):
-    try:
-        if order["template"] == "pdf":
-            result = document_agent.workflow.invoke({"pdf": order["input"], "question": order["question"]})
-            answer = result["answer"]
-        else:
-            answer = uploads.parse(order["input"], "csv")
-    except Exception as exc:
-        message = exc.detail if isinstance(exc, HTTPException) else "Processing failed. Try again."
-        db.execute("""UPDATE orders SET status='Failed', error=?
-                      WHERE id=? AND status='Running' AND started=?""", (message, order["id"], started))
-    else:
-        db.execute("""UPDATE orders SET status='Ready', answer=?, input=NULL, question=''
-                      WHERE id=? AND status='Running' AND started=?""", (answer, order["id"], started))

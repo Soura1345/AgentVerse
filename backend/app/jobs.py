@@ -1,0 +1,107 @@
+"""At-least-once execution with leased jobs and fenced result writes."""
+import logging
+import secrets
+import time
+
+from fastapi import HTTPException
+
+from app import orders, document_agent, uploads
+from app.storage import database, transaction, reserve
+
+LEASE = 300
+
+
+def enqueue(db, order):
+    if order["expired"]:
+        raise HTTPException(409, "Upload expired. Request a refund when eligible.")
+    with transaction(db):
+        changed = db.execute("""UPDATE orders SET status='Queued', execution='Queued', error='',
+            attempt=attempt+1 WHERE id=? AND attempt=? AND status IN ('Funded','Failed')
+            AND payment='Funded' AND input IS NOT NULL AND upload_expires>?""",
+            (order["id"], order["attempt"], int(time.time())))
+        if changed.rowcount:
+            db.execute("""INSERT INTO worker_jobs(order_id,attempt,state,created)
+                VALUES (?,?,'Queued',?)""", (order["id"], order["attempt"]+1, int(time.time())))
+
+
+def claim(db):
+    now = int(time.time())
+    token = secrets.token_hex(16)
+    with transaction(db):
+        row = db.execute("""UPDATE worker_jobs SET state='Running',lease_token=?,lease_until=?,claims=claims+1
+            WHERE (order_id,attempt) IN (SELECT order_id,attempt FROM worker_jobs
+                WHERE state IN ('Queued','Running') AND lease_until<=?
+                ORDER BY created,order_id LIMIT 1)
+            AND state IN ('Queued','Running') AND lease_until<=? RETURNING *""",
+            (token, now+LEASE, now, now)).fetchone()
+        if not row:
+            return None
+        db.execute("""UPDATE orders SET status='Running',execution='Running',started=?
+            WHERE id=? AND attempt=? AND status IN ('Queued','Running')""",
+            (now, row["order_id"], row["attempt"]))
+        return dict(row)
+
+
+def active_order(job):
+    with database(orders.DB) as db:
+        row = db.execute("SELECT * FROM orders WHERE id=?", (job["order_id"],)).fetchone()
+        order = orders.sync(db, dict(row))
+        if (order["status"] != "Running" or order["payment"] != "Funded"
+                or order["attempt"] != job["attempt"] or order["expired"]):
+            raise HTTPException(409, "Escrow closed or input expired. Check refund eligibility.")
+        return order
+
+
+def finish(job, answer="", error=""):
+    state = "Failed" if error else "Ready"
+    with database(orders.DB) as db, transaction(db):
+        if not db.execute("""UPDATE worker_jobs SET state=?,lease_token=NULL
+                WHERE order_id=? AND attempt=? AND lease_token=? AND lease_until>?""",
+                (state, job["order_id"], job["attempt"], job["lease_token"], int(time.time()))).rowcount:
+            return
+        db.execute("""UPDATE orders SET status=?,execution=?,answer=?,error=?,
+            input=CASE WHEN ?='Ready' THEN NULL ELSE input END,
+            question=CASE WHEN ?='Ready' THEN '' ELSE question END
+            WHERE id=? AND attempt=? AND status='Running' AND payment='Funded'""",
+            (state, state, answer, error, state, state, job["order_id"], job["attempt"]))
+
+
+def work_once():
+    with database(orders.DB) as db:
+        job = claim(db)
+    if not job:
+        return False
+    try:
+        if job["claims"] > 3:
+            raise HTTPException(409, "Worker interrupted repeatedly. Retry or request an eligible refund.")
+        order = active_order(job)
+        if order["execution_version"] != 1:
+            raise HTTPException(409, "Execution version unavailable. Contact the operator.")
+        if order["template"] == "pdf":
+            with database(orders.DB) as db:
+                reserve(db, "documents", 86400, 25)
+                if order["buyer"]:
+                    reserve(db, "model:"+order["buyer"], 86400, 8)
+            answer = document_agent.workflow.invoke(
+                {"pdf":order["input"], "question":order["question"]})["answer"]
+        elif order["template"] == "csv":
+            answer = uploads.parse(order["input"], "csv")
+        else:
+            raise HTTPException(409, "Unknown execution template.")
+        active_order(job)
+        finish(job, answer)
+    except HTTPException as exc:
+        finish(job, error=exc.detail)
+    except Exception:
+        finish(job, error="Processing failed. Retry with the same escrow.")
+    return True
+
+
+def serve(stop):
+    while not stop.is_set():
+        try:
+            if work_once():
+                continue
+        except Exception:
+            logging.error("Worker storage unavailable. Retrying.")
+        stop.wait(1)

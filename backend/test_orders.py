@@ -23,6 +23,9 @@ def create(agent, amount, filename, buyer="", data=None):
 def action(secret, name, code=200):
     r = client.post("/orders/" + name, headers={"Authorization": "Bearer " + secret})
     assert r.status_code == code, r.text
+    if name == "run" and code == 200 and r.json()["status"]=="Queued":
+        assert orders.jobs.work_once()
+        return action(secret, "status")
     return r.json()
 
 
@@ -109,7 +112,15 @@ with TemporaryDirectory() as folder, patch.object(orders, "DB", Path(folder) / "
             rpc.return_value = dict(owner=Address(owner), id=2, amount=1, status=0, refund_at=3600)
             assert client.post(path + "/run").status_code == 409
             rpc.return_value["amount"] = 123
-            assert client.post(path + "/run").json()["status"] == "Ready"
+            for _ in range(2):
+                assert client.post(path + "/run").json()["status"] == "Queued"
+            with orders.database(orders.DB) as db:
+                abandoned = orders.jobs.claim(db)
+                assert abandoned and not orders.jobs.claim(db)
+                db.execute("UPDATE worker_jobs SET lease_until=0 WHERE order_id=?", (nonce,))
+            assert orders.jobs.work_once()
+            orders.jobs.finish(abandoned, "obsolete")
+            assert client.get(path).json()["status"] == "Ready"
             rpc.return_value["status"] = 1
             assert TestClient(app).get(path).json()["status"] == "Released"
             headers = {"X-Download": client.post(path + "/download").json()["token"]}

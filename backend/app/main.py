@@ -1,13 +1,28 @@
 import os
+import threading
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app import auth, orders, catalog
+from app import auth, orders, catalog, jobs
 from app.uploads import BodyLimit
 
+@asynccontextmanager
+async def lifespan(app):
+    # Local SQLite demos have no process supervisor.
+    stop = threading.Event()
+    if not any(os.getenv(k) for k in ("DATABASE_URL", "VERCEL")) and os.getenv("APP_ENV") != "production":
+        threading.Thread(target=jobs.serve, args=(stop,), daemon=True).start()
+    try:
+        yield
+    finally:
+        stop.set()
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title="AgentVerse API",
     description="Decentralized AI Agent Marketplace",
     version="1.0.0"
