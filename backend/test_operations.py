@@ -1,6 +1,6 @@
 """No live model, account or database. Exercise outage, rollback and reconciliation."""
 
-import io, os, time, contextlib, tempfile, json
+import io, os, contextlib, tempfile
 from pathlib import Path
 from unittest.mock import patch, Mock
 from fastapi.testclient import TestClient
@@ -120,3 +120,57 @@ def run():
 
 if __name__ == "__main__":
     run()
+
+
+def settlement_paths():
+    from audit_paths import route
+    from stellar_sdk import Address, Keypair
+
+    owner = Keypair.random().public_key
+    buyer = Keypair.random().public_key
+    row = dict(
+        id="00" * 32,
+        owner=owner,
+        buyer=buyer,
+        registry="legacy",
+        listing_registry="legacy",
+        registry_version=1,
+        payment="Funded",
+        agent=2,
+        amount="123",
+    )
+    state = dict(status=0, id=2, owner=Address(owner), amount=123, refund_at=90)
+    with patch.multiple(orders, REGISTRY="legacy", ESCROW_V2="candidate"):
+        assert "--refund" in route(row, state)[0]
+        row.update(registry="candidate", registry_version=2)
+        state.update(
+            asset=Address(orders.CHAIN.asset),
+            version=2,
+            buyer=Address(buyer),
+            nonce=bytes(32),
+            fee=0,
+            deadline=123,
+        )
+        for status, action in [
+            (0, "finalize refund"),
+            (3, "finalize release"),
+            (4, "resolve"),
+        ]:
+            instruction, deadline = route(row, dict(state, status=status))
+            assert action in instruction and deadline == 123
+        for mismatch in (
+            None,
+            dict(state, amount=1),
+            dict(state, fee=1),
+            dict(state, buyer=Address(owner)),
+        ):
+            try:
+                route(row, mismatch)
+            except ValueError:
+                continue
+            raise AssertionError("unverified payment path")
+    print("PASS legacy and v2 payment paths")
+
+
+if __name__ == "__main__":
+    settlement_paths()
