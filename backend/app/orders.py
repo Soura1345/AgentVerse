@@ -9,8 +9,8 @@ from stellar_sdk import SorobanServer, StrKey, scval, xdr
 
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
-from app import document_agent, auth, history
-from app.csv_agent import analyze_csv
+from app import document_agent, auth, history, uploads
+
 from app.storage import check_upload, database, reserve
 
 router = APIRouter()
@@ -78,24 +78,21 @@ def create(request: Request, agent: int = Form(), amount: str = Form(),
     item = listing(agent)
     if not item or not item["active"] or amount != item["amount"]:
         raise HTTPException(409, "Listing changed. Refresh the marketplace.")
-    data = file.file.read(document_agent.LIMIT + 1)
-    if len(data) > document_agent.LIMIT:
-        raise HTTPException(413, "Choose a file up to 5 MiB.")
     with database(DB) as db:
-        check_upload(db, len(data))
-    if agent == 3:
-        document_agent.extract({"pdf": data})
-        if not os.getenv("GEMINI_API_KEY"):
-            raise HTTPException(503, "Configure Gemini before hiring Document AI.")
-    else:
-        analyze_csv(data)
+        uploads.budget(db, request, buyer)
+        check_upload(db, file.size or 0)
+    data, _ = uploads.validate(file, "pdf" if agent == 3 else "csv")
+    if agent == 3 and not os.getenv("GEMINI_API_KEY"):
+        raise HTTPException(503, "Configure Gemini before hiring Document AI.")
+    now = int(time.time())
     secret = secrets.token_hex(32)
     nonce = hashlib.sha256(secret.encode()).hexdigest()
     with database(DB) as db:
         db.execute("""INSERT INTO orders (id, registry, owner, buyer, agent, name, amount,
-                   filename, question, input, verified_buyer, status, started, answer, error) VALUES (?,?,?,?,?,?,?,?,?,?,?,'Awaiting funding',0,'','')""",
+                   filename, question, input, verified_buyer, upload_id, upload_expires, filename_expires, result_expires, status, started, answer, error) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'Awaiting funding',0,'','')""",
                    (nonce, REGISTRY, PUBLISHER, buyer, agent, item["name"], amount,
-                    file.filename, question, data, buyer or None))
+                    file.filename, question, data, buyer or None, secrets.token_hex(24),
+                    now+86400, now+604800, now+2592000))
     return {"id": nonce} if REGISTRY else {"secret": secret}
 
 
@@ -149,6 +146,12 @@ def sync(db, order):
         db.execute("UPDATE orders SET status='Failed' WHERE id=? AND status='Running' AND started=?",
                    (nonce, order["started"]))
         order["status"] = "Failed"
+    now = time.time()
+    order["expired"] = order["input"] is None or order["upload_expires"] <= now
+    if order["result_expires"] <= now:
+        order["answer"] = ""
+    if order["filename_expires"] <= now:
+        order["filename"] = ""
     order["transactions"] = history.reconcile(db, order) if order["registry"] else []
     return order
 
@@ -200,13 +203,28 @@ def detail(nonce: str, request: Request):
         return public(sync(db, owned(db, nonce, buyer)))
 
 
+@router.post("/orders/{nonce}/download")
+def grant(nonce: str, request: Request):
+    buyer = identity(request, True)
+    with database(DB) as db:
+        order = owned(db, nonce, buyer)
+        if not order["answer"] or order["result_expires"] <= time.time():
+            raise HTTPException(404, "No result.")
+        token = secrets.token_urlsafe(32)
+        db.execute("INSERT INTO download_grants VALUES (?,?,?)", (auth.digest(token), nonce, int(time.time())+60))
+    return {"token": token}
+
+
 @router.get("/orders/{nonce}/result")
-def download(nonce: str, request: Request):
+def download(nonce: str, request: Request, token: str = Header("", alias="X-Download")):
     buyer = identity(request)
     with database(DB) as db:
         order = owned(db, nonce, buyer)
-        if not order["answer"]:
+        if not order["answer"] or order["result_expires"] <= time.time():
             raise HTTPException(404, "No result.")
+        if not db.execute("DELETE FROM download_grants WHERE token_hash=? AND order_id=? AND expires_at>?",
+                          (auth.digest(token), nonce, int(time.time()))).rowcount:
+            raise HTTPException(403, "Download expired.")
         return PlainTextResponse(order["answer"], headers={
             "Content-Disposition": 'attachment; filename="result.txt"', "Cache-Control": "no-store"})
 
@@ -223,6 +241,8 @@ def submission(nonce: str, body: Submission, request: Request):
         order = sync(db, owned(db, nonce, buyer))
         if any(tx["confirmation"] == "pending" for tx in order["transactions"]):
             raise HTTPException(409, "A transaction is pending. Refresh before signing again.")
+        if body.action == "fund" and order["expired"]:
+            raise HTTPException(409, "Expired upload. Create a new order.")
         if body.action == "fund" and order["status"] != "Awaiting funding":
             raise HTTPException(409, "Escrow already funded.")
         return history.register(db, order, body.action, body.envelope)
@@ -240,7 +260,7 @@ def run(nonce: str, request: Request):
 
 def execute_ready(db, order):
     nonce, status = order["id"], order["status"]
-    if order["input"] is None:
+    if order["expired"]:
         raise HTTPException(409, "Upload expired. Request a refund when available.")
     if order["agent"] == 3:
         reserve(db, "documents", 86400, 25)
@@ -265,6 +285,8 @@ def handle(action: str, authorization: str = Header()):
         elif not REGISTRY and (action, status) in {
             ("fund", "Awaiting funding"), ("release", "Ready"), ("refund", "Failed")
         }:
+            if action == "fund" and order["expired"]:
+                raise HTTPException(409, "Upload expired.")
             target = {"fund": "Funded", "release": "Released", "refund": "Refunded"}[action]
             db.execute("""UPDATE orders SET status=?, input=CASE WHEN ?='Funded' THEN input ELSE NULL END
                           WHERE id=? AND status=?""", (target, target, nonce, status))
@@ -278,7 +300,7 @@ def handle(action: str, authorization: str = Header()):
 def public(order):
     return {key: order[key] for key in (
         "id", "registry", "owner", "buyer", "agent", "name", "amount", "filename",
-        "status", "answer", "error", "refund_at", "transactions",
+        "status", "answer", "error", "refund_at", "transactions", "expired",
     )}
 
 
@@ -288,7 +310,7 @@ def execute(db, order, started):
             result = document_agent.workflow.invoke({"pdf": order["input"], "question": order["question"]})
             answer = result["answer"]
         else:
-            answer = analyze_csv(order["input"])
+            answer = uploads.parse(order["input"], "csv")
     except Exception as exc:
         message = exc.detail if isinstance(exc, HTTPException) else "Processing failed. Try again."
         db.execute("""UPDATE orders SET status='Failed', error=?

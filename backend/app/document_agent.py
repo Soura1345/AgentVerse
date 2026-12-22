@@ -1,7 +1,7 @@
 """Local AgentVerse demo. Place in backend/app/document_agent.py."""
 import logging
 import os
-from io import BytesIO
+from app.uploads import LIMIT, parse, validate
 from pathlib import Path
 from typing import TypedDict
 
@@ -10,7 +10,7 @@ from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_google_genai.chat_models import GoogleTimeoutError
 from langgraph.graph import END, START, StateGraph
-from pypdf import PdfReader
+
 
 load_dotenv(
     Path(__file__).resolve().parents[1] / ".env"
@@ -21,7 +21,7 @@ router = APIRouter(
     tags=["Document AI"]
 )
 
-LIMIT = 5 * 1024 * 1024
+
 
 class Job(TypedDict, total=False):
     pdf: bytes
@@ -30,29 +30,8 @@ class Job(TypedDict, total=False):
     answer: str
 
 def extract(job: Job):
-    data = job["pdf"]
-    if len(data) > LIMIT:
-        raise HTTPException(413, "PDF exceeds 5 MiB.")
-    if not data.startswith(b"%PDF-"):
-        raise HTTPException(400, "Choose a PDF file.")
-    try:
-        reader = PdfReader(BytesIO(data))
-        if reader.is_encrypted:
-            raise HTTPException(422, "Use an unencrypted PDF.")
-        if len(reader.pages) > 25:
-            raise HTTPException(413, "Use a PDF of up to 25 pages.")
-        pages = []
-        for page in reader.pages:
-            pages.append((page.extract_text() or "").strip())
-            if sum(map(len, pages)) > 50000:
-                raise HTTPException(413, "Use a shorter PDF (50,000 characters max).")
-    except HTTPException:
-        raise
-    except Exception:
-        raise HTTPException(400, "Could not read PDF.") from None
-    if not any(pages):
-        raise HTTPException(422, "No text found. Scanned PDFs need OCR.")
-    return {"pages": pages}
+    return parse(job["pdf"], "pdf")
+
 
 def generate(job: Job):
     key = os.getenv("GEMINI_API_KEY")
@@ -77,7 +56,7 @@ def generate(job: Job):
     for index, name in enumerate(models):
         try:
             model = ChatGoogleGenerativeAI(
-                model=name, api_key=key, max_retries=1, timeout=40,
+                model=name, api_key=key, max_retries=1, timeout=40, max_output_tokens=2048,
             )
             answer = model.invoke(messages).text.strip()
         except Exception as exc:
@@ -117,10 +96,8 @@ def analyze(
     question: str = Form("", max_length=1000)
 ):
     """Leave question blank for a summary. Extracted text goes to Gemini."""
-    result = workflow.invoke({
-        "pdf": file.file.read(LIMIT + 1), 
-        "question": question
-    })
+    _, result = validate(file, "pdf")
+    result.update(generate({**result, "question": question}))
     return {
         "mode": "qa" if question.strip() else "summary",
         "pages": len(result["pages"]),

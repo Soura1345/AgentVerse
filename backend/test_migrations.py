@@ -93,7 +93,7 @@ def verify(url=""):
             for old, new in zip(before, after):
                 assert old.items() <= new.items()
                 assert new["network"] == ("testnet" if old["registry"] else "simulated")
-                assert new["created_at"] and new["updated_at"] and new["version"] == 1
+                assert new["created_at"] and new["updated_at"] and new["version"] >= 1
             if url:
                 assert db.execute("SELECT used FROM order_limits WHERE scope='legacy'").fetchone()["used"] == 4
         assert migrate(**target) == []

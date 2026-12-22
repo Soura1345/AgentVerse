@@ -284,6 +284,7 @@ export default function Home() {
         )}
       </main>
       <footer className="wrap row">
+        <a href="/policies">Privacy, refunds and acceptable use</a>
         <span>
           <Orbit />
           Stellar Testnet

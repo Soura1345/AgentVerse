@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app import auth, orders
+from app.uploads import BodyLimit
 
 app = FastAPI(
     title="AgentVerse API",
@@ -78,3 +79,5 @@ def health():
     return {
         "status": "healthy"
     }
+
+app.add_middleware(BodyLimit)

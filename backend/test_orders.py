@@ -85,6 +85,15 @@ with TemporaryDirectory() as folder, patch.object(orders, "DB", Path(folder) / "
             assert action(secret, "refund")["status"] == "Refunded"
             action(secret, "run", 409)
 
+    assert create(2, "100000000", "invalid.csv", data=b"n\n" + b"1"*4194304).status_code == 413
+    assert create(2, "100000000", "bad.csv", data=b"a\n\x00").status_code == 422
+    old = create(2, "100000000", "sample.csv").json()["secret"]
+    with orders.database(orders.DB) as db:
+        db.execute("UPDATE orders SET upload_expires=1 WHERE id=?", (orders.auth.digest(old),))
+        orders.uploads.cleanup(db)
+        assert db.execute("SELECT input FROM orders WHERE id=?", (orders.auth.digest(old),)).fetchone()["input"] is None
+    action(old, "fund", 409)
+
     buyer, owner = (Keypair.random().public_key for _ in range(2))
     with patch.multiple(orders, REGISTRY="contract", PUBLISHER=owner), patch.object(orders, "ledger") as rpc:
         rpc.return_value = {"name": "CSV", "active": True, "price_stroops": 123}
@@ -101,7 +110,9 @@ with TemporaryDirectory() as folder, patch.object(orders, "DB", Path(folder) / "
             assert client.post(path + "/run").json()["status"] == "Ready"
             rpc.return_value["status"] = 1
             assert TestClient(app).get(path).json()["status"] == "Released"
-            assert "mean 100" in client.get(path + "/result").text
+            headers = {"X-Download": client.post(path + "/download").json()["token"]}
+            assert "mean 100" in client.get(path + "/result", headers=headers).text
+            assert client.get(path + "/result", headers=headers).status_code == 403
             session.return_value = owner
             assert client.get(path).status_code == client.get(path+"/result").status_code == 404
             assert client.post(path+"/run").status_code == 404

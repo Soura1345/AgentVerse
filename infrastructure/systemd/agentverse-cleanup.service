@@ -1,0 +1,6 @@
+[Service]
+Type=oneshot
+User=agentverse
+WorkingDirectory=/opt/agentverse/backend
+EnvironmentFile=/etc/agentverse/backend.env
+ExecStart=/opt/agentverse/backend/.venv/bin/python cleanup.py

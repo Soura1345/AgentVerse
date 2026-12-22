@@ -22,6 +22,7 @@ type Task = Omit<Listing, "active"> & {
   filename: string;
   error: string;
   refund_at: number;
+  expired: boolean;
   transactions: {action:string; tx_hash:string; confirmation:string; ledger?:number}[];
 };
 export function price(amount: string) {
@@ -141,7 +142,7 @@ export function Hire({
           )}
           <p>
             Use non-confidential files. Run within 24 hours. Successful runs
-            clear the upload. Older uploads are cleared on later submissions.
+            clear the upload. Uploads expire in 24 hours. Results expire after 30 days.
             {registry ? "Sign in to access results across devices." : "Keep this browser’s data to access results."}
           </p>
           <button
@@ -245,6 +246,7 @@ function TaskCard({ secret, wallet }: { secret: string; wallet: string }) {
         };
         if (action === "fund") {
           const latest = await call(secret, "status");
+          if (latest.expired && latest.status === "Awaiting funding") throw Error("Upload expired. Create a new order.");
           if (latest.status === "Awaiting funding") await submit(latest);
           result = await call(secret, "status");
         } else {
@@ -267,6 +269,16 @@ function TaskCard({ secret, wallet }: { secret: string; wallet: string }) {
     } finally {
       setBusy(false);
     }
+  }
+  async function download(id:string) {
+    const {token} = await request<{token:string}>("/orders/"+id+"/download",{method:"POST"});
+    const response = await fetch("/api/orders/"+id+"/result",{headers:{"X-Download":token}});
+    if(!response.ok) throw Error("Download expired. Try again.");
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(await response.blob());
+    link.download = "result.txt";
+    link.click();
+    setTimeout(()=>URL.revokeObjectURL(link.href), 1000);
   }
   const status = task?.status;
   const pending = task?.transactions.some(tx => tx.confirmation === "pending");
@@ -309,7 +321,7 @@ function TaskCard({ secret, wallet }: { secret: string; wallet: string }) {
             );
           })}
           {task.answer && <div className="paper answer">{task.answer}</div>}
-          {task.answer && registry && <a download href={"/api/orders/"+task.id+"/result"}>Download result</a>}
+          {task.answer && registry && <button onClick={()=>download(task.id).catch(e=>setError(actionError(e)))}>Download result</button>}
           {task.error && <p>{task.error}</p>}
           {task.refund_at > 0 && (
             <p>
@@ -319,7 +331,8 @@ function TaskCard({ secret, wallet }: { secret: string; wallet: string }) {
             </p>
           )}
           <div className="actions">
-            {status === "Awaiting funding" && (
+            {task.expired && !settled(task) && !task.answer && <p>Upload expired. Create a new order or request an eligible refund.</p>}
+            {!task.expired && status === "Awaiting funding" && (
               <button
                 className="btn"
                 disabled={busy || pending}
@@ -329,7 +342,7 @@ function TaskCard({ secret, wallet }: { secret: string; wallet: string }) {
                 Fund escrow · {price(task.amount)}
               </button>
             )}
-            {(status === "Funded" || status === "Failed") && (
+            {!task.expired && (status === "Funded" || status === "Failed") && (
               <button
                 className="btn"
                 disabled={busy || pending}

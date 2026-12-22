@@ -55,8 +55,6 @@ def transaction(db):
 
 def reserve(db, scope, seconds, limit, units=1):
     """Atomic fixed-window budget across all serverless instances."""
-    if not isinstance(db, PostgresOrders):
-        return
     bucket = int(time.time()) // seconds
     row = db.execute("""INSERT INTO order_limits VALUES (?, ?, ?)
         ON CONFLICT (scope) DO UPDATE SET bucket=excluded.bucket,
@@ -71,6 +69,3 @@ def check_upload(db, size):
     if isinstance(db, PostgresOrders):
         reserve(db, "orders", 60, 15)
         reserve(db, "bytes", 86400, 64 * 1024 * 1024, size)
-        db.execute("""UPDATE orders SET input=NULL, question=''
-                      WHERE created_at < now() - interval '24 hours'
-                      AND input IS NOT NULL AND status != 'Running'""")

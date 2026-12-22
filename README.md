@@ -88,7 +88,7 @@ Open [AgentVerse](http://127.0.0.1:3001), [API health](http://127.0.0.1:8000/hea
 3. Review the result and release payment. Reload **Tasks** to see the settled order.
 4. Repeat with Document AI and [sample.pdf](backend/sample.pdf). Ask **How much does DataMind AI cost?** and check the answer against page 2. Leave the question blank for a summary.
 
-Order access tokens stay in browser storage. Anyone with the token can read the result. Keep this browser profile and origin to retain dashboard access. Production uses PostgreSQL. Local development defaults to SQLite unless you configure `DATABASE_URL`. Successful runs and settlement clear uploads. Later submissions also clear stale PostgreSQL uploads after 24 hours, excluding running jobs.
+Order access tokens stay in browser storage. Anyone with the token can read the result. Keep this browser profile and origin to retain dashboard access. Production uses PostgreSQL. Local development defaults to SQLite unless you configure `DATABASE_URL`. Successful runs and settlement clear uploads. Run the scheduled cleanup service to purge uploads after 24 hours. See [operations](docs/operations.md).
 
 > **Privacy and limits** — Use non-confidential PDFs. FastAPI sends extracted text and your question to Gemini. Choose an unencrypted PDF with selectable text, up to 4 MiB in the browser, 25 pages and 50,000 extracted characters. Questions can contain up to 1,000 characters. Image-only scans require OCR before upload. Verify generated citations against the original document.
 

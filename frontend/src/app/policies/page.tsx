@@ -1,0 +1,23 @@
+export default function Policies() {
+  return <main className="wrap">
+    <a href="/">← Marketplace</a>
+    <h1>Marketplace policies</h1>
+    <h2>Privacy and deletion</h2>
+    <p>Upload only synthetic, non-confidential files you have permission to use.
+      Files are limited to 4 MiB. CSV analysis stays on the service.
+      Document AI sends extracted PDF text and your question to Google Gemini.
+      Model output may contain mistakes. Verify it before accepting delivery.</p>
+    <p>Private uploads and questions expire after 24 hours or are cleared on success or settlement.
+      Filenames expire after 7 days and results after 30 days. Cleanup runs every five minutes
+      on configured servers. Encrypted backup copies should rotate out within 30 days.
+      We retain wallet addresses, order IDs, prices and settlement records for accounting.
+      Public Testnet transactions cannot be erased by this service.</p>
+    <h2>Refunds</h2>
+    <p>This prototype uses simulated payments or Stellar Testnet only. Legacy escrow allows
+      buyer refunds one hour after funding until payment is released. Network fees are separate.
+      Submit the refund with your connected buyer wallet. Time passing alone does not send funds.</p>
+    <h2>Acceptable use</h2>
+    <p>No personal or regulated data, secrets, harmful files, unauthorized material, abuse of
+      capacity or attempts to bypass controls. Use only your own wallet. Never share its seed.</p>
+  </main>;
+}
