@@ -1,3 +1,4 @@
+import { ReviewForm } from "./community";
 import { ReportTools, type Stats } from "./report-tools";
 import { currentSession } from "./auth-client";
 import {
@@ -16,6 +17,10 @@ const api = registry
   ? "/api"
   : process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") || "/api";
 export type Listing = {
+  verified?: boolean;
+  reviews?: number;
+  rating?: number;
+  seconds?: number;
   agent: number;
   revision: number;
   description: string;
@@ -467,6 +472,11 @@ function TaskCard({ secret, wallet }: { secret: string; wallet: string }) {
               );
             },
           )}
+          {registry &&
+            task.payment === "Released" &&
+            task.execution === "Ready" && (
+              <ReviewForm key={task.id} nonce={task.id} />
+            )}
           {task.answer && <ReportTools key={task.id} task={task} />}
           {task.answer && registry && (
             <button

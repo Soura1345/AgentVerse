@@ -104,6 +104,10 @@ def finish(job, answer="", error="", structured=None):
             ),
         )
 
+        from app.alerts import emit
+
+        emit(db, job["order_id"], state)
+
 
 def work_once():
     with database(orders.DB) as db:

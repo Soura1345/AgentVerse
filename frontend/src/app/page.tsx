@@ -1,4 +1,5 @@
 "use client";
+import { Community } from "./community";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import {
   ArrowUpRight,
@@ -216,6 +217,11 @@ export default function Home() {
               <Signal />
             </div>
             <section className="directory">
+              <Community
+                key={verified}
+                wallet={verified === owner ? verified : ""}
+                agents={agents}
+              />
               <div className="row">
                 <h2>
                   Explore agents{" "}

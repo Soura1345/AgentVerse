@@ -81,7 +81,9 @@ def agents():
     with database(DB) as db:
         if not REGISTRY:
             catalog.seed(db)
-        return catalog.listings(db)
+        from app import trust
+
+        return trust.enrich(db, catalog.listings(db))
 
 
 @router.post("/orders")
@@ -254,6 +256,9 @@ def sync(db, order):
                         (payment, order["deadline"], nonce),
                     )
                 order["payment"] = payment
+                from app.alerts import emit
+
+                emit(db, nonce, payment)
     now = time.time()
     order["expired"] = order["input"] is None or order["upload_expires"] <= now
     if order["result_expires"] <= now:
