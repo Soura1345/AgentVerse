@@ -6,7 +6,17 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app import trust, reports, dashboard, document_agent, auth, catalog, jobs, orders
+from app import (
+    support,
+    trust,
+    reports,
+    dashboard,
+    document_agent,
+    auth,
+    catalog,
+    jobs,
+    orders,
+)
 from app.uploads import BodyLimit
 
 
@@ -80,6 +90,8 @@ async def session_guard(request: Request, call_next):
 
 
 app.get("/.well-known/stellar.toml", include_in_schema=False)(auth.metadata)
+app.include_router(support.router)
+app.include_router(support.router, prefix="/api", include_in_schema=False)
 app.include_router(trust.router)
 app.include_router(trust.router, prefix="/api", include_in_schema=False)
 app.include_router(reports.router)

@@ -55,7 +55,7 @@ def workbook(data):
 def safe(text):
     return (
         "'" + text
-        if text.lstrip().startswith(("=", "+", "-", "@"))
+        if text.lstrip().startswith(("=", "+", "-", "@", "＝", "＋", "－", "＠"))
         or text.startswith(("\t", "\r", "\n"))
         else text
     )

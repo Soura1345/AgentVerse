@@ -39,7 +39,7 @@ def report(db, owner, start, end):
         t.kind,t.stroops,t.tx_hash,t.ledger,t.closed FROM orders o
         LEFT JOIN escrow_transfers t ON t.order_id=o.id AND t.stroops=o.amount
         WHERE o.network='testnet' AND o.owner=? AND o.listing_registry=?
-        ORDER BY o.id,t.closed DESC,t.ledger DESC""",
+        ORDER BY o.id,t.closed DESC,t.ledger DESC, CASE WHEN t.kind='pending' THEN 1 ELSE 0 END""",
         (owner, orders.REGISTRY),
     ).fetchall()
     seen = set()

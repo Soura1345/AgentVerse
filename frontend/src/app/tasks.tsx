@@ -1,3 +1,4 @@
+import { Report } from "./support";
 import { ReviewForm } from "./community";
 import { ReportTools, type Stats } from "./report-tools";
 import { currentSession } from "./auth-client";
@@ -455,6 +456,7 @@ function TaskCard({ secret, wallet }: { secret: string; wallet: string }) {
             {task.attempt}
           </small>
           {registry && <small>Publisher · {task.owner}</small>}
+          {registry && <Report kind="order" target={task.id} />}
           {task.transactions.map(
             ({ action, tx_hash: hash, confirmation, ledger }) => {
               return (

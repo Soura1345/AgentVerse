@@ -21,6 +21,21 @@ export default function Policies() {
         accounting. Public Testnet transactions cannot be erased by this
         service.
       </p>
+      <h2>Viewer, reviews and support</h2>
+      <p>
+        Re-upload matching originals for page viewing, follow-ups and
+        spreadsheet cleaning. File fingerprints expire with results. Follow-up
+        messages stay in the current view. English OCR can misread scans. Review
+        original pages before relying on a citation. Text agents use local
+        matching. Research retrieves fixed RFCs without sending your question.
+      </p>
+      <p>
+        Approved reviews are public. We retain edit history, private support
+        reports and audit records for moderation. Use a private reference for
+        evidence. Support reports do not stop escrow deadlines. Email alerts
+        require verification and can be disabled in the marketplace to remove
+        the address.
+      </p>
       <h2>Refunds</h2>
       <p>
         This prototype uses simulated payments or Stellar Testnet only. Legacy

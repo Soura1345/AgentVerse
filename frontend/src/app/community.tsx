@@ -1,3 +1,4 @@
+import { Report, Support } from "./support";
 import { useState, useEffect } from "react";
 import { request, price, type Listing } from "./tasks";
 export function post<T>(path: string, value: object) {
@@ -100,9 +101,10 @@ function Reviews({ item }: { item: Listing }) {
         {item.rating ?? "—"} ★ · {item.reviews} verified reviews
       </summary>
       {rows.map((r) => (
-        <p key={r.review_id}>
+        <div key={r.review_id}>
           {r.stars} ★ {r.body}
-        </p>
+          <Report kind="review" target={r.review_id} />
+        </div>
       ))}
     </details>
   );
@@ -162,6 +164,7 @@ export function Community({
         {me && "(" + me.events.filter((e) => !e.seen).length + " unread)"}
       </summary>
       <p role="status">{error}</p>
+      {me && <Support />}
       {me && (
         <details>
           <summary>Notifications and email settings</summary>
@@ -278,6 +281,7 @@ export function Community({
               {i.name} · {price(i.amount)} {i.verified && "✓ Verified creator"}
             </label>
             <Reviews item={i} />
+            {me && <Report kind="listing" target={id(i)} />}
             {me && (
               <button
                 onClick={() =>

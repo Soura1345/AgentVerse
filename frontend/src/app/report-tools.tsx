@@ -208,9 +208,12 @@ export function ReportTools({
                 </button>
               </div>
               {image && (
-                <Image width={1600} height={1600} unoptimized
+                <Image
+                  width={1600}
+                  height={1600}
+                  unoptimized
                   alt={"Document " + doc + " page " + page}
-                  style={{ width: "100%",height:"auto" }}
+                  style={{ width: "100%", height: "auto" }}
                   src={"data:image/png;base64," + image}
                 />
               )}

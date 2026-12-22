@@ -86,7 +86,7 @@ def finish(job, answer="", error="", structured=None):
             ),
         ).rowcount:
             return
-        db.execute(
+        changed = db.execute(
             """UPDATE orders SET status=?,execution=?,answer=?,error=?,structured=?,
             input=CASE WHEN ?='Ready' THEN NULL ELSE input END,
             question=CASE WHEN ?='Ready' THEN '' ELSE question END
@@ -106,7 +106,8 @@ def finish(job, answer="", error="", structured=None):
 
         from app.alerts import emit
 
-        emit(db, job["order_id"], state)
+        if changed.rowcount:
+            emit(db, job["order_id"], state)
 
 
 def work_once():

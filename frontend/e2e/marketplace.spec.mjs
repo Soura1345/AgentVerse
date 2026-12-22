@@ -64,3 +64,16 @@ test("buyer funds, runs, releases and reopens the original task", async ({ page,
   await expect(saved).toContainText("mean 100");
   await returning.close();
 });
+
+test("advanced discovery filters spreadsheets and compares listings", async ({page}) => {
+  await page.goto("/");
+  await expect(page.getByRole("article")).toHaveCount(2);
+  await page.getByText(/Advanced search, comparisons/).click();
+  await page.getByRole("checkbox", {name:/DataMind/}).check();
+  await page.getByRole("checkbox", {name:/Document AI/}).check();
+  await expect(page.getByRole("table")).toContainText("10000 rows");
+  await page.getByRole("combobox",{name:"file"}).selectOption("xlsx");
+  await page.getByRole("button",{name:"Search catalog"}).click();
+  await expect(page.getByRole("checkbox")).toHaveCount(1);
+  await expect(page.getByRole("checkbox",{name:/DataMind/})).toBeChecked();
+});

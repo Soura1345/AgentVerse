@@ -184,10 +184,10 @@ def seed(db):
 
 
 def listings(db, owner=None, agent=None):
-    query = """SELECT a.publisher,a.live_version,v.metadata FROM agents a
+    query = """SELECT a.publisher,a.live_version,a.restriction,v.metadata FROM agents a
         JOIN agent_versions v USING(network,registry,publisher,listing_id)
         WHERE network=? AND registry=? AND v.revision=a.live_version
-        AND a.discoverable=1 AND v.moderation='approved'"""
+        AND a.restriction!='hidden' AND a.discoverable=1 AND v.moderation='approved'"""
     args = scope("", 0)[:2]
     if owner is not None:
         query += " AND publisher=? AND listing_id=?"
@@ -195,7 +195,11 @@ def listings(db, owner=None, agent=None):
     rows = db.execute(query + " ORDER BY publisher,listing_id DESC", args).fetchall()
     return [
         dict(
-            **json.loads(r["metadata"]),
+            **{
+                **json.loads(r["metadata"]),
+                "active": r["restriction"] == "open"
+                and json.loads(r["metadata"])["active"],
+            },
             registry=orders.REGISTRY,
             owner=r["publisher"],
             revision=r["live_version"],
@@ -209,7 +213,12 @@ def listings(db, owner=None, agent=None):
 
 def quote(db, owner, agent, amount, revision):
     items = listings(db, owner, agent)
-    if items and items[0]["amount"] == amount and items[0]["revision"] == revision:
+    if (
+        items
+        and items[0]["active"]
+        and items[0]["amount"] == amount
+        and items[0]["revision"] == revision
+    ):
         item = items[0]
         if not orders.REGISTRY or agrees(
             Draft(**{k: item[k] for k in Draft.model_fields}), chain(owner, agent)

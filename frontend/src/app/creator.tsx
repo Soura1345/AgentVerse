@@ -1,3 +1,4 @@
+import { Report } from "./support";
 import { useEffect, useState } from "react";
 import { publish, registry } from "./registry";
 import { request, price } from "./tasks";
@@ -228,13 +229,18 @@ export function Creator({ owner }: { owner: string }) {
             <h2>My drafts</h2>
             <button onClick={() => select(initial)}>New listing</button>
             {drafts.map((d) => (
-              <button key={d.agent} onClick={() => select(d)}>
-                Edit #{d.agent} · {d.name}
-              </button>
+              <div key={d.agent}>
+                <button onClick={() => select(d)}>
+                  Edit #{d.agent} · {d.name}
+                </button>
+                <Report kind="listing" target={owner + "-" + d.agent} />
+              </div>
             ))}
             <p>
-              Clear Active and republish to deactivate. Unlisted items are
-              hidden from discovery. Published contract fields remain public.
+              Use Report listing to request a review of a paused or hidden
+              publication. Clear Active and republish to deactivate. Unlisted
+              items are hidden from discovery. Published contract fields remain
+              public.
             </p>
           </div>
           {saved && (
