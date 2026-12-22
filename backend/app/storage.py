@@ -13,6 +13,9 @@ class PostgresOrders:
     def __init__(self, connection):
         self.connection = connection
 
+    def transaction(self):
+        return self.connection.transaction()
+
     def execute(self, sql, params=()):
         # All queries here are static SQL using SQLite's positional markers.
         return self.connection.execute(sql.replace("?", "%s"), params)
@@ -37,6 +40,17 @@ def database(path):
                 db.close()
     except (psycopg.Error, sqlite3.Error) as exc:
         raise HTTPException(503, "Order storage unavailable. Please retry later.") from exc
+
+
+@contextmanager
+def transaction(db):
+    if isinstance(db, PostgresOrders):
+        with db.transaction():
+            yield
+    else:
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            yield
 
 
 def reserve(db, scope, seconds, limit, units=1):

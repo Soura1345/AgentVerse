@@ -2,11 +2,20 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   async rewrites() {
-    if (process.env.NEXT_PUBLIC_API_URL) return [];
-    return ["agents", "orders", "orders/:action"].map((path) => ({
-      source: `/api/${path}`,
-      destination: `http://127.0.0.1:8000/${path}`,
-    }));
+    const configured = process.env.NEXT_PUBLIC_API_URL;
+    if (configured?.startsWith("/")) return [];
+    const api = configured?.replace(/\/$/, "") || "http://127.0.0.1:8000";
+    const paths = configured ? ["auth/:action"] : ["agents", "orders", "orders/:action", "auth/:action"];
+    return [
+      {
+        source: "/.well-known/stellar.toml",
+        destination: new URL("/.well-known/stellar.toml", api).href,
+      },
+      ...paths.map((path) => ({
+        source: `/api/${path}`,
+        destination: `${api}/${path}`,
+      })),
+    ];
   },
   devIndicators: false,
   turbopack: {

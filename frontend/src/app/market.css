@@ -479,3 +479,23 @@ aside h2 {
     padding-inline: 10px;
   }
 }
+
+.wallet .menu {
+  max-height: 78dvh;
+  overflow-y: auto;
+}
+.wallet-profile {
+  display: grid;
+  gap: 8px;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  padding: 12px 0;
+  border-block: 1px solid var(--line);
+}
+.wallet-profile select {
+  color: var(--ink);
+  background: var(--bg);
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}

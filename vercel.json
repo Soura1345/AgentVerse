@@ -12,6 +12,12 @@
   },
   "rewrites": [
     {
+      "source": "/.well-known/stellar.toml",
+      "destination": {
+        "service": "backend"
+      }
+    },
+    {
       "source": "/api/(.*)",
       "destination": {
         "service": "backend"

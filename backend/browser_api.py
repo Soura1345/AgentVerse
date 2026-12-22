@@ -12,10 +12,15 @@ if __name__ == "__main__":
         AGENT_PUBLISHER="", GEMINI_API_KEY="", APP_ENV="test",
         VERCEL="", VERCEL_ENV="",
     )
+    from stellar_sdk import Keypair
+    os.environ.update(SEP10_HOME_DOMAIN="wallet.test", SEP10_WEB_AUTH_DOMAIN="wallet.test",
+                      SEP10_SIGNING_SEED=Keypair.random().secret)
     from app.main import app
-    from app import orders
+    from app import auth, orders
     from migrate import migrate
 
+    # The isolated test server uses real SEP-10 signatures without contacting Horizon.
+    auth.authority = lambda account: (1, [auth.Ed25519PublicKeySigner(account, 1)])
     with TemporaryDirectory() as folder:
         orders.DB = Path(folder) / "orders.sqlite"
         migrate(orders.DB)

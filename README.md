@@ -92,6 +92,10 @@ Order access tokens stay in browser storage. Anyone with the token can read the 
 
 > **Privacy and limits** — Use non-confidential PDFs. FastAPI sends extracted text and your question to Gemini. Choose an unencrypted PDF with selectable text, up to 4 MiB in the browser, 25 pages and 50,000 extracted characters. Questions can contain up to 1,000 characters. Image-only scans require OCR before upload. Verify generated citations against the original document.
 
+## Wallet sign-in
+
+Connect a classic Stellar Testnet wallet and choose **Sign in with wallet** to verify your account for 15 minutes. The one-time signature stays off the ledger. You can set a display name and avatar, sign out, or disconnect from the wallet menu. See [wallet authentication](docs/wallet-auth.md) for HTTPS setup and offline tests. Existing task access still uses the original browser tokens.
+
 ## Creator studio and Stellar Testnet
 
 Select **Connect wallet** to view a Stellar address and its Testnet XLM balance. The wallet menu also supports copying the address, refreshing the balance and disconnecting.

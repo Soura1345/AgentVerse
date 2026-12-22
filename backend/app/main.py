@@ -1,9 +1,10 @@
 import os
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
-from app import orders
+from app import auth, orders
 
 app = FastAPI(
     title="AgentVerse API",
@@ -33,6 +34,27 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+@app.middleware("http")
+async def session_guard(request: Request, call_next):
+    auth_path = request.url.path.startswith(("/auth/", "/api/auth/"))
+    if auth_path and (os.getenv("VERCEL") or os.getenv("APP_ENV") == "production"):
+        if request.url.scheme != "https" and not (
+            os.getenv("VERCEL") and request.headers.get("x-forwarded-proto") == "https"
+        ):
+            return JSONResponse({"detail": "HTTPS required."}, status_code=403)
+    if request.method not in {"HEAD", "GET", "OPTIONS"} and auth.COOKIE in request.cookies:
+        if request.headers.get("origin") != "https://" + os.getenv("SEP10_WEB_AUTH_DOMAIN", ""):
+            return JSONResponse({"detail": "Invalid request origin."}, status_code=403)
+    response = await call_next(request)
+    if auth_path:
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+app.get("/.well-known/stellar.toml", include_in_schema=False)(auth.metadata)
+app.include_router(auth.router)
+app.include_router(auth.router, prefix="/api", include_in_schema=False)
 app.include_router(orders.router)
 # Vercel forwards /api intact, while the local Next.js proxy strips it.
 app.include_router(orders.router, prefix="/api", include_in_schema=False)

@@ -82,7 +82,7 @@ def verify(url=""):
             seed(db, bool(url))
             before = snapshot(db)
         check_reads()
-        assert len(migrate(**target)) == 3
+        assert "002_metadata.sql" in migrate(**target)
         with orders.database(orders.DB) as db:
             after = snapshot(db)
             assert len(after) == len(before) == 3

@@ -68,6 +68,7 @@ jobs:
           python -m pip check
       - run: python test_document.py
       - run: |
+          python test_auth.py
           python test_migrations.py
           python test_orders.py
         env:
