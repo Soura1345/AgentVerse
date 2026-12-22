@@ -1,6 +1,9 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  allowedDevOrigins: process.env.DEV_ALLOWED_ORIGIN
+    ? [process.env.DEV_ALLOWED_ORIGIN]
+    : [],
   async rewrites() {
     const configured = process.env.NEXT_PUBLIC_API_URL;
     if (configured?.startsWith("/")) return [];
