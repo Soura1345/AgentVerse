@@ -5,7 +5,7 @@ const nextConfig: NextConfig = {
     const configured = process.env.NEXT_PUBLIC_API_URL;
     if (configured?.startsWith("/")) return [];
     const api = configured?.replace(/\/$/, "") || "http://127.0.0.1:8000";
-    const paths = configured ? ["auth/:action", "orders/:path*"] : ["agents", "orders/:path*", "auth/:action"];
+    const paths = configured ? ["auth/:action", "orders/:path*", "studio/:action"] : ["agents", "orders/:path*", "studio/:action", "auth/:action"];
     return [
       {
         source: "/.well-known/stellar.toml",

@@ -1,5 +1,6 @@
 import hashlib
 import os
+import json
 import secrets
 import time
 from pathlib import Path
@@ -9,7 +10,7 @@ from stellar_sdk import SorobanServer, StrKey, scval, xdr
 
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
-from app import document_agent, auth, history, uploads
+from app import document_agent, auth, history, uploads, catalog
 
 from app.storage import check_upload, database, reserve
 
@@ -17,7 +18,6 @@ router = APIRouter()
 DB = Path(__file__).resolve().parents[1] / "orders.sqlite"
 REGISTRY = os.getenv("REGISTRY_ID", "")
 PUBLISHER = os.getenv("AGENT_PUBLISHER", "")
-SERVICES = {3: ("Document AI", 3), 2: ("DataMind AI", 10)}
 if (REGISTRY or PUBLISHER) and not (
     StrKey.is_valid_contract(REGISTRY) and StrKey.is_valid_ed25519_public_key(PUBLISHER)
 ):
@@ -34,19 +34,6 @@ def ledger(key, registry=None):
             return scval.to_native(data.contract_data.val)
     except Exception:
         raise HTTPException(503, "Cannot verify Testnet state. Refresh before retrying.") from None
-
-
-def listing(agent):
-    if agent not in SERVICES:
-        raise HTTPException(404, "Unknown agent.")
-    name, price = SERVICES[agent]
-    value = {"active": True, "name": name, "price_stroops": price * 10**7}
-    if REGISTRY:
-        value = ledger(scval.to_vec([scval.to_address(PUBLISHER), scval.to_uint32(agent)]))
-        if not value:
-            return None
-    return dict(agent=agent, name=value["name"], active=value["active"],
-                amount=str(value["price_stroops"]), registry=REGISTRY, owner=PUBLISHER)
 
 
 def check_mode():
@@ -67,32 +54,37 @@ def ready():
 @router.get("/agents")
 def agents():
     check_mode()
-    return [item for agent in SERVICES if (item := listing(agent))]
+    with database(DB) as db:
+        if not REGISTRY:
+            catalog.seed(db)
+        return catalog.listings(db)
 
 
 @router.post("/orders")
 def create(request: Request, agent: int = Form(), amount: str = Form(),
+           publisher: str = Form(""), revision: int = Form(1),
            question: str = Form("", max_length=1000), file: UploadFile = File()):
     check_mode()
     buyer = identity(request, True) if REGISTRY else ""
-    item = listing(agent)
-    if not item or not item["active"] or amount != item["amount"]:
-        raise HTTPException(409, "Listing changed. Refresh the marketplace.")
     with database(DB) as db:
+        if not REGISTRY:
+            catalog.seed(db)
+        item = catalog.quote(db, publisher, agent, amount, revision)
         uploads.budget(db, request, buyer)
         check_upload(db, file.size or 0)
-    data, _ = uploads.validate(file, "pdf" if agent == 3 else "csv")
-    if agent == 3 and not os.getenv("GEMINI_API_KEY"):
+    data, _ = catalog.validate(file, item["template"], item["max_items"])
+    if item["template"] == "pdf" and not os.getenv("GEMINI_API_KEY"):
         raise HTTPException(503, "Configure Gemini before hiring Document AI.")
     now = int(time.time())
     secret = secrets.token_hex(32)
     nonce = hashlib.sha256(secret.encode()).hexdigest()
     with database(DB) as db:
         db.execute("""INSERT INTO orders (id, registry, owner, buyer, agent, name, amount,
-                   filename, question, input, verified_buyer, upload_id, upload_expires, filename_expires, result_expires, status, started, answer, error) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'Awaiting funding',0,'','')""",
-                   (nonce, REGISTRY, PUBLISHER, buyer, agent, item["name"], amount,
+                   filename, question, input, verified_buyer, upload_id, upload_expires, filename_expires, result_expires, template, listing_version, parameters, execution_version, status, started, answer, error) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'Awaiting funding',0,'','')""",
+                   (nonce, REGISTRY, publisher, buyer, agent, item["name"], amount,
                     file.filename, question, data, buyer or None, secrets.token_hex(24),
-                    now+86400, now+604800, now+2592000))
+                    now+86400, now+604800, now+2592000, item["template"], revision,
+                    json.dumps({"max_items":item["max_items"]}), catalog.TEMPLATES[item["template"]][1]))
     return {"id": nonce} if REGISTRY else {"secret": secret}
 
 
@@ -229,6 +221,21 @@ def download(nonce: str, request: Request, token: str = Header("", alias="X-Down
             "Content-Disposition": 'attachment; filename="result.txt"', "Cache-Control": "no-store"})
 
 
+def funding_check(db, order):
+    if order["expired"] or order["status"] != "Awaiting funding":
+        raise HTTPException(409, "Upload expired or payment already processed.")
+    catalog.quote(db, order["owner"], order["agent"], order["amount"], order["listing_version"] or 1)
+
+
+@router.post("/orders/{nonce}/quote")
+def check_quote(nonce: str, request: Request):
+    buyer = identity(request, True)
+    with database(DB) as db:
+        order = sync(db, owned(db, nonce, buyer))
+        funding_check(db, order)
+        return public(order)
+
+
 class Submission(BaseModel):
     action: str
     envelope: str = Field(max_length=65536)
@@ -241,6 +248,8 @@ def submission(nonce: str, body: Submission, request: Request):
         order = sync(db, owned(db, nonce, buyer))
         if any(tx["confirmation"] == "pending" for tx in order["transactions"]):
             raise HTTPException(409, "A transaction is pending. Refresh before signing again.")
+        if body.action == "fund":
+            funding_check(db, order)
         if body.action == "fund" and order["expired"]:
             raise HTTPException(409, "Expired upload. Create a new order.")
         if body.action == "fund" and order["status"] != "Awaiting funding":
@@ -262,7 +271,7 @@ def execute_ready(db, order):
     nonce, status = order["id"], order["status"]
     if order["expired"]:
         raise HTTPException(409, "Upload expired. Request a refund when available.")
-    if order["agent"] == 3:
+    if order["template"] == "pdf":
         reserve(db, "documents", 86400, 25)
     started = int(time.time())
     claimed = db.execute("""UPDATE orders SET status='Running', started=?, error=''
@@ -306,7 +315,7 @@ def public(order):
 
 def execute(db, order, started):
     try:
-        if order["agent"] == 3:
+        if order["template"] == "pdf":
             result = document_agent.workflow.invoke({"pdf": order["input"], "question": order["question"]})
             answer = result["answer"]
         else:

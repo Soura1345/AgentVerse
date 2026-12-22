@@ -8,6 +8,12 @@ import { registry, escrow } from "./registry";
 const api = registry ? "/api" : process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") || "/api";
 export type Listing = {
   agent: number;
+  revision: number;
+  description: string;
+  category: string;
+  sample: string;
+  template: "csv"|"pdf";
+  max_items: number;
   name: string;
   amount: string;
   active: boolean;
@@ -77,7 +83,7 @@ export function Hire({
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const pdf = listing.agent === 3;
+  const pdf = listing.template === "pdf";
   async function create(form: HTMLFormElement) {
     setBusy(true);
     setError("");
@@ -86,6 +92,8 @@ export function Hire({
       if ((body.get("file") as File).size > 4194304)
         throw Error("Choose a file up to 4 MiB.");
       body.set("agent", String(listing.agent));
+      body.set("publisher",listing.owner);
+      body.set("revision",String(listing.revision));
 
       body.set("amount", listing.amount);
       const { secret } = await request<{ secret: string }>("/orders", {
@@ -161,6 +169,9 @@ export function Hire({
             {registry ? "Stellar Testnet" : "Demo · simulated escrow"}
           </small>
           <h2>{price(listing.amount)}</h2>
+          <p>{listing.description}</p>
+          <p>Input · {listing.template.toUpperCase()} · up to {listing.max_items} {pdf ? "pages" : "rows"}</p>
+          <p>Example result · {listing.sample}</p>
           <p>
             Create your order, then fund escrow from the dashboard. Review the
             result before releasing payment.
@@ -247,7 +258,10 @@ function TaskCard({ secret, wallet }: { secret: string; wallet: string }) {
         if (action === "fund") {
           const latest = await call(secret, "status");
           if (latest.expired && latest.status === "Awaiting funding") throw Error("Upload expired. Create a new order.");
-          if (latest.status === "Awaiting funding") await submit(latest);
+          if (latest.status === "Awaiting funding") {
+            const quote = await request<Task>("/orders/"+task.id+"/quote",{method:"POST"});
+            await submit(quote);
+          }
           result = await call(secret, "status");
         } else {
           setMessage("Checking escrow status…");

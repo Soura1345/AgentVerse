@@ -16,7 +16,7 @@ root = Path(__file__).parent
 
 
 def create(agent, amount, filename, buyer="", data=None):
-    return client.post("/orders", data={"agent": agent, "amount": amount, "buyer": buyer},
+    return client.post("/orders", data={"agent": agent, "amount": amount, "buyer": buyer, "publisher":orders.PUBLISHER},
                        files={"file": (filename, data if data is not None else (root / filename).read_bytes())})
 
 
@@ -97,6 +97,8 @@ with TemporaryDirectory() as folder, patch.object(orders, "DB", Path(folder) / "
     buyer, owner = (Keypair.random().public_key for _ in range(2))
     with patch.multiple(orders, REGISTRY="contract", PUBLISHER=owner), patch.object(orders, "ledger") as rpc:
         rpc.return_value = {"name": "CSV", "active": True, "price_stroops": 123}
+        with orders.database(orders.DB) as db:
+            orders.catalog.seed(db)
         with patch.object(orders, "identity", return_value=buyer) as session:
             nonce = create(2, "123", "sample.csv", owner).json()["id"]
             path = "/api/orders/" + nonce

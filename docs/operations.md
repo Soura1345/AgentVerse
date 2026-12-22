@@ -14,3 +14,14 @@ Monitor exit codes and alert on missed runs. Grant only the necessary table perm
 Use TLS and encrypted database and backup storage. Rotate backups within 30 days and
 run cleanup immediately after restoring. Never log request bodies, cookies or provider inputs.
 Configure the trusted proxy to set the real peer IP. Reject oversized requests at ingress.
+
+## Catalog
+
+Run python resync.py from backend after migrations to seed known listings and
+periodically to recheck active publications. The authenticated publisher creates a
+draft, previews it, signs publish and requests indexing. Review exact metadata
+and version in agent_versions and run python resync.py --approve PUBLISHER ID REVISION.
+APPROVED_CREATORS can list comma-separated trusted Testnet publishers for automatic
+approval. Other publishers remain pending. Deactivate by clearing Active and publishing.
+Only the built-in csv and pdf execution templates are supported. Unlisted metadata
+does not hide public on-chain fields.

@@ -17,10 +17,8 @@ import { Creator } from "./creator";
 import { registry } from "./registry";
 import { catalog, Dashboard, Hire, price, type Listing } from "./tasks";
 
-function description(id: number) {
-  return id === 3
-    ? "Summarize a PDF or ask a question with page references."
-    : "Profile a CSV with column averages, ranges and missing values.";
+function routeId(agent: number, owner:string) {
+  return "hire-" + (owner ? owner+"-" : "") + agent;
 }
 function subscribe(callback: () => void) {
   window.addEventListener("hashchange", callback);
@@ -67,7 +65,7 @@ export default function Home() {
   const [agents, setAgents] = useState<Listing[]>([]);
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
-  const selected = agents.find((a) => view === "hire-" + a.agent);
+  const selected = agents.find((a) => view === routeId(a.agent,a.owner));
   useEffect(() => {
     let current = true;
     window.scrollTo(0, 0);
@@ -94,8 +92,8 @@ export default function Home() {
   }, [view, retry]);
   const matches = agents.filter(
     (a) =>
-      (format === "All" || format === (a.agent === 3 ? "PDF" : "CSV")) &&
-      (a.name + " " + description(a.agent))
+      (format === "All" || format === (a.template === "pdf" ? "PDF" : "CSV")) &&
+      (a.name + " " + a.description+" "+a.category+" "+a.owner)
         .toLowerCase()
         .includes(query.toLowerCase().trim()),
   );
@@ -157,11 +155,11 @@ export default function Home() {
       </header>
       <main className="wrap">
         {view === "creator" ? (
-          <Creator key={owner} owner={owner} />
+          <Creator key={verified} owner={verified === owner ? verified : ""} />
         ) : view === "workspace" ? (
           <Dashboard key={verified} wallet={verified === owner ? verified : ""} />
         ) : selected ? (
-          <Hire key={selected.agent} listing={selected} wallet={verified === owner ? verified : ""} />
+          <Hire key={view} listing={selected} wallet={verified === owner ? verified : ""} />
         ) : (
           <>
             <div className="hero">
@@ -235,10 +233,10 @@ export default function Home() {
                 </p>
               )}
               <div className="grid3">
-                {matches.map(({ agent: id, name, amount, active }) => {
-                  const pdf = id === 3;
+                {matches.map(({ agent: id, name, amount, active, owner, template, description, category }) => {
+                  const pdf = template === "pdf";
                   return (
-                    <article className="panel card" key={id}>
+                    <article className="panel card" key={routeId(id,owner)}>
                       <div className="row">
                         <span
                           className={"glyph " + (pdf ? "document" : "columns")}
@@ -251,13 +249,13 @@ export default function Home() {
                       <h3>
                         {name} <small>{pdf ? "PDF" : "CSV"}</small>
                       </h3>
-                      <p>{description(id)}</p>
+                      <p>{description}</p><small>{category} {owner && "· "+owner.slice(0,7)+"…"+owner.slice(-5)}</small>
                       <div className="row line">
                         <span>
                           {price(amount)} <small>/ task</small>
                         </span>
                         {active && (
-                          <a className="btn" href={"#hire-" + id}>
+                          <a className="btn" href={"#"+routeId(id,owner)}>
                             Hire agent <ArrowUpRight />
                           </a>
                         )}

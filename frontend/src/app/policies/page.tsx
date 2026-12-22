@@ -1,6 +1,8 @@
+import Link from "next/link";
+
 export default function Policies() {
   return <main className="wrap">
-    <a href="/">← Marketplace</a>
+    <Link href="/">← Marketplace</Link>
     <h1>Marketplace policies</h1>
     <h2>Privacy and deletion</h2>
     <p>Upload only synthetic, non-confidential files you have permission to use.
