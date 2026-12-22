@@ -45,7 +45,9 @@ def matches(order, action, receipt):
             and args == prefix
         )
     return (
-        method == "settle" and action in ("release", "refund") and args == prefix + [action == "refund"]
+        method == "settle"
+        and action in ("release", "refund")
+        and args == prefix + [action == "refund"]
     )
 
 
@@ -59,16 +61,28 @@ def record(db, order, action, tx_hash, status="pending", ledger=None):
         WHERE order_transactions.confirmation!='confirmed'
           AND order_transactions.order_id=excluded.order_id
           AND order_transactions.action=excluded.action""",
-        (order["registry"], order["id"], action, tx_hash, ledger, status, int(time.time())),
+        (
+            order["registry"],
+            order["id"],
+            action,
+            tx_hash,
+            ledger,
+            status,
+            int(time.time()),
+        ),
     )
 
 
 def register(db, order, action, envelope):
     try:
-        tx = TransactionEnvelope.from_xdr(envelope, Network.TESTNET_NETWORK_PASSPHRASE).transaction
+        tx = TransactionEnvelope.from_xdr(
+            envelope, Network.TESTNET_NETWORK_PASSPHRASE
+        ).transaction
         if (
             tx.source.account_id != order["buyer"]
-            or not time.time() < tx.preconditions.time_bounds.max_time <= time.time() + 180
+            or not time.time()
+            < tx.preconditions.time_bounds.max_time
+            <= time.time() + 180
         ):
             raise ValueError
         receipt = invocation(envelope)
@@ -94,9 +108,12 @@ def reconcile(db, order):
                     record(db, order, row["action"], row["tx_hash"], "failed")
                 continue
             receipt = invocation(result.envelope_xdr)
-            if receipt[0] != row["tx_hash"] or not matches(order, row["action"], receipt):
+            if receipt[0] != row["tx_hash"] or not matches(
+                order, row["action"], receipt
+            ):
                 continue
             status = "confirmed" if result.status.value == "SUCCESS" else "failed"
+            capture(db, order, result)
             record(db, order, row["action"], receipt[0], status, result.ledger)
         except Exception:
             # A failed RPC lookup must not enable another transfer.
@@ -109,3 +126,52 @@ def reconcile(db, order):
             (order["id"],),
         ).fetchall()
     ]
+
+
+def capture(db, order, tx):
+    """Persist only native token events from the matched successful invocation."""
+    from stellar_sdk import xdr
+
+    if (
+        tx.status.value != "SUCCESS"
+        or not getattr(tx, "events", None)
+        or not tx.create_at
+    ):
+        return
+    asset = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC"
+    for operation in tx.events.contract_events_xdr or []:
+        for raw in operation:
+            event = xdr.ContractEvent.from_xdr(raw)
+            if (
+                not event.contract_id
+                or Address.from_raw_contract(event.contract_id.contract_id.hash).address
+                != asset
+            ):
+                continue
+            body = event.body.v0
+            topics = [scval.to_native(t) for t in body.topics]
+            if len(topics) < 3 or topics[0] != "transfer":
+                continue
+            amount = scval.to_native(body.data)
+            if isinstance(amount, dict):
+                amount = amount.get("amount")
+            if str(amount) != order["amount"]:
+                continue
+            for kind, src, dest in [
+                ("pending", "buyer", "registry"),
+                ("released", "registry", "owner"),
+                ("refunds", "registry", "buyer"),
+            ]:
+                if topics[1:3] == [Address(order[src]), Address(order[dest])]:
+                    db.execute(
+                        "INSERT INTO escrow_transfers VALUES (?,?,?,?,?,?) ON CONFLICT DO NOTHING",
+                        (
+                            order["id"],
+                            kind,
+                            tx.transaction_hash,
+                            tx.ledger,
+                            tx.create_at,
+                            str(amount),
+                        ),
+                    )
+                    break

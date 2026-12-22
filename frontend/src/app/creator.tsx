@@ -79,6 +79,7 @@ export function Creator({ owner }: { owner: string }) {
     <section>
       <h1>Creator studio</h1>
       <p>Publisher · {owner}</p>
+      <a href="/creator/dashboard">Open creator dashboard →</a>
       <div className="split">
         <form
           className="panel"

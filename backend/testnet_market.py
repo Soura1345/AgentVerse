@@ -66,7 +66,9 @@ def main(contract, escrow=None):
         patch.object(orders, "identity", return_value=buyer),
         patch.object(document_agent, "ChatGoogleGenerativeAI") as model,
     ):
-        model.return_value.invoke.return_value = AIMessage(content="Synthetic answer [p. 2]")
+        model.return_value.invoke.return_value = AIMessage(
+            content="Synthetic answer [p. 2]"
+        )
         migrate(orders.DB)
         if escrow:
             from app.events import ingest
@@ -99,7 +101,9 @@ def main(contract, escrow=None):
                 "--id",
                 "2",
                 "--listing",
-                json.dumps(dict(name=draft.name, active=True, price_stroops=draft.amount)),
+                json.dumps(
+                    dict(name=draft.name, active=True, price_stroops=draft.amount)
+                ),
             )
             with orders.database(orders.DB) as db:
                 catalog.save(db, owner, draft)
@@ -107,7 +111,12 @@ def main(contract, escrow=None):
             file = Path(__file__).with_name("sample." + kind)
             response = client.post(
                 "/api/orders",
-                data={"agent": 2, "publisher": owner, "amount": draft.amount, "revision": 1},
+                data={
+                    "agent": 2,
+                    "publisher": owner,
+                    "amount": draft.amount,
+                    "revision": 1,
+                },
                 files={"file": (file.name, file.read_bytes())},
             )
             assert response.is_success, response.text
@@ -135,7 +144,8 @@ def main(contract, escrow=None):
                     history.record(db, orders.owned(db, nonce, buyer), "fund", tx)
             funded = client.get(path).json()
             assert (
-                funded["status"] == "Funded" and funded["transactions"][0]["confirmation"] == "confirmed"
+                funded["status"] == "Funded"
+                and funded["transactions"][0]["confirmation"] == "confirmed"
             ), funded
             result = client.post(path + "/run").json()
             if result["status"] in ("Queued", "Running"):
@@ -143,7 +153,9 @@ def main(contract, escrow=None):
 
                 work_once()
                 result = client.get(path).json()
-            assert ("mean 100" if i == 1 else "Synthetic answer") in result["answer"], result
+            assert ("mean 100" if i == 1 else "Synthetic answer") in result["answer"], (
+                result
+            )
             if escrow:
                 deliver("avdelivery")
                 assert client.get(path).json()["payment"] == "Delivered"
@@ -151,7 +163,10 @@ def main(contract, escrow=None):
                 ingest(escrow)
                 assert len(client.get(path).json()["transactions"]) == 3
             else:
-                invoke(contract, "avbuyer", "settle", *params)
+                tx = invoke(contract, "avbuyer", "settle", *params)
+                assert client.post(
+                    path + "/receipt", json={"tx_hash": tx, "action": "release"}
+                ).is_success
             final = client.get(path).json()
             assert (
                 final["status"] == "Released"
@@ -160,6 +175,23 @@ def main(contract, escrow=None):
             )
             print("verified", kind, owner, nonce, flush=True)
         assert len(client.get("/agents").json()) == 2
+        import csv, io
+        from datetime import datetime, timezone
+
+        day = datetime.now(timezone.utc).date()
+        for i, owner in enumerate(publishers, 1):
+            with patch.object(orders, "identity", return_value=owner):
+                path = f"/api/studio/dashboard?start={day}&end={day}"
+                data = client.get(path).json()
+                assert (
+                    data["totals"]["released"] == str(i * 10000)
+                    and len(data["events"]) == 1
+                ), data
+                rows = list(
+                    csv.DictReader(io.StringIO(client.get(path + "&export=true").text))
+                )
+                assert len(rows) == 1 and int(rows[0]["released"]) == i * 10000
+                print("Verified creator CSV", owner, rows[0]["tx_hash"])
 
 
 if __name__ == "__main__":

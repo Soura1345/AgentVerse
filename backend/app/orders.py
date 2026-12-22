@@ -338,6 +338,7 @@ def import_receipt(nonce: str, body: Receipt, request: Request):
         except Exception:
             raise HTTPException(422, "Mismatched transaction.") from None
         state = "confirmed" if result.status.value == "SUCCESS" else "failed"
+        history.capture(db, order, result)
         history.record(db, order, body.action, body.tx_hash, state, result.ledger)
         return {"confirmation": state}
 

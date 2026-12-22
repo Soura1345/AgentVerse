@@ -54,6 +54,7 @@ def ingest(contract, start=None):
                     if exc.status_code != 409:
                         raise
                     continue
+                history.capture(db, order, tx)
                 history.record(db, order, action, tx_hash, "confirmed", tx.ledger)
         with transaction(db):
             db.execute(
