@@ -21,7 +21,7 @@ export type Listing = {
   description: string;
   category: string;
   sample: string;
-  template: "csv" | "pdf";
+  template: "csv" | "pdf" | "resume" | "code" | "research";
   max_items: number;
   name: string;
   amount: string;
@@ -112,6 +112,7 @@ export function Hire({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const pdf = listing.template === "pdf";
+  const plain = !pdf && listing.template !== "csv";
   async function create(form: HTMLFormElement) {
     setBusy(true);
     setError("");
@@ -154,19 +155,34 @@ export function Hire({
           }}
         >
           <label>
-            <Upload /> Choose a {pdf ? "PDF" : "CSV file or XLSX"}
+            <Upload /> Choose a{" "}
+            {plain ? "UTF-8 text file" : pdf ? "PDF" : "CSV file or XLSX"}
             <input
               required
               type="file"
               name="file"
-              accept={pdf ? ".pdf,application/pdf" : ".csv,.xlsx,text/csv"}
+              accept={
+                plain
+                  ? ".txt"
+                  : pdf
+                    ? ".pdf,application/pdf"
+                    : ".csv,.xlsx,text/csv"
+              }
             />
           </label>
           <p>
-            Up to 4 MiB ·{" "}
-            {pdf
-              ? "25 pages and 50,000 characters. Gemini receives extracted text and your question."
-              : "UTF-8 with unique headers, up to 50 columns and 10,000 rows."}
+            {plain
+              ? "64 KiB · " + listing.max_items + " lines. "
+              : "Up to 4 MiB · "}
+            {plain
+              ? listing.template === "resume"
+                ? "Redacted resume, then ---JOB--- on its own line, then job description."
+                : listing.template === "code"
+                  ? "One source file saved as source.txt. Static lint checks only."
+                  : "Up to 240 characters. Searches JSON and CSV standards, RFC 8259 and 4180."
+              : pdf
+                ? "25 pages and 50,000 characters. Gemini receives extracted text and your question."
+                : "UTF-8 with unique headers, up to 50 columns and 10,000 rows."}
           </p>
           {pdf && registry && (
             <label>

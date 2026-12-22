@@ -92,7 +92,13 @@ export default function Home() {
   }, [view, retry]);
   const matches = agents.filter(
     (a) =>
-      (format === "All" || format === (a.template === "pdf" ? "PDF" : "CSV")) &&
+      (format === "All" ||
+        format ===
+          (a.template === "pdf"
+            ? "PDF"
+            : a.template === "csv"
+              ? "CSV"
+              : "TXT")) &&
       (a.name + " " + a.description + " " + a.category + " " + a.owner)
         .toLowerCase()
         .includes(query.toLowerCase().trim()),
@@ -216,7 +222,7 @@ export default function Home() {
                   <small>({String(matches.length).padStart(2, "0")})</small>
                 </h2>
                 <div className="filters" role="group" aria-label="File type">
-                  {["All", "PDF", "CSV"].map((type) => (
+                  {["All", "PDF", "CSV", "TXT"].map((type) => (
                     <button
                       key={type}
                       aria-pressed={format === type}
@@ -270,7 +276,10 @@ export default function Home() {
                           </small>
                         </div>
                         <h3>
-                          {name} <small>{pdf ? "PDF" : "CSV"}</small>
+                          {name}{" "}
+                          <small>
+                            {pdf ? "PDF" : template === "csv" ? "CSV" : "TXT"}
+                          </small>
                         </h3>
                         <p>{description}</p>
                         <small>

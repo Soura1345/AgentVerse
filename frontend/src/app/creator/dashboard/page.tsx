@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { request } from "../../tasks";
 type Report = {
@@ -48,7 +49,7 @@ export default function Dashboard() {
       <strong className="testbanner">
         Stellar Testnet · Simulated value only
       </strong>
-      <a href="/#creator">← Creator studio</a>
+      <Link href="/#creator">← Creator studio</Link>
       <h1>Creator dashboard</h1>
       <form
         className="row"

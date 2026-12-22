@@ -7,7 +7,7 @@ type Draft = {
   name: string;
   amount: string;
   active: boolean;
-  template: "pdf" | "csv";
+  template: "pdf" | "csv" | "resume" | "code" | "research";
   max_items: number;
   description: string;
   category: string;
@@ -167,16 +167,24 @@ export function Creator({ owner }: { owner: string }) {
             >
               <option value="csv">CSV analysis</option>
               <option value="pdf">PDF with Gemini</option>
+              <option value="resume">Resume AI · skills gaps</option>
+              <option value="code">Code Review AI · static checks</option>
+              <option value="research">Research AI · RFC evidence</option>
             </select>
           </label>
           <label>
-            Maximum {template === "csv" ? "rows" : "pages"}
+            Maximum{" "}
+            {template === "csv"
+              ? "rows"
+              : template === "pdf"
+                ? "pages"
+                : "lines"}
             <input
               key={template}
               name="max_items"
               type="number"
               min={1}
-              max={template === "csv" ? 10000 : 25}
+              max={template === "pdf" ? 25 : 10000}
               required
               defaultValue={
                 template === editing.template
@@ -240,6 +248,10 @@ export function Creator({ owner }: { owner: string }) {
               </p>
               <p>{saved.description}</p>
               <p>Example · {saved.sample}</p>
+              <p>
+                Estimated buyer cost · {price(saved.amount)} per run, excluding
+                network fees
+              </p>
               <form
                 onSubmit={(event) => {
                   event.preventDefault();
@@ -263,14 +275,20 @@ export function Creator({ owner }: { owner: string }) {
                   <input
                     type="file"
                     name="file"
-                    accept={"." + saved.template}
+                    accept={
+                      saved.template === "csv"
+                        ? ".csv,.xlsx"
+                        : saved.template === "pdf"
+                          ? ".pdf"
+                          : ".txt"
+                    }
                     required
                   />
                 </label>
                 <button disabled={busy}>
                   {saved.template === "pdf"
                     ? "Test text extraction"
-                    : "Run CSV test"}
+                    : "Run preview"}
                 </button>
               </form>
               <button

@@ -8,11 +8,20 @@ from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from pydantic import BaseModel, ConfigDict, Field
 from stellar_sdk import scval
 
-from app import orders, uploads
+from app import orders, uploads, templates
 from app.storage import database, transaction
 
 router = APIRouter(prefix="/studio")
 TEMPLATES = {"csv": ("text/csv", 1), "pdf": ("application/pdf", 1)}
+
+
+TEMPLATES.update({k: ("text/plain", 1) for k in templates.TEXT})
+
+
+def enabled(template):
+    return template not in templates.TEXT or template in os.getenv(
+        "RELEASED_TEMPLATES", ""
+    ).split(",")
 
 
 class Draft(BaseModel):
@@ -23,7 +32,7 @@ class Draft(BaseModel):
     active: bool
     description: str = Field(min_length=1, max_length=500)
     category: Literal["Documents", "Analytics", "Research"]
-    template: Literal["pdf", "csv"]
+    template: Literal["pdf", "csv", "resume", "code", "research"]
     sample: str = Field(min_length=1, max_length=1000)
     visibility: Literal["public", "private"] = "public"
     max_items: int = Field(ge=1, le=10000)
@@ -194,6 +203,7 @@ def listings(db, owner=None, agent=None):
             input_type=TEMPLATES[json.loads(r["metadata"])["template"]][0],
         )
         for r in rows
+        if enabled(json.loads(r["metadata"])["template"])
     ]
 
 
@@ -209,6 +219,18 @@ def quote(db, owner, agent, amount, revision):
 
 
 def validate(file, template, limit):
+    if template in templates.TEXT:
+        if (
+            not (file.filename or "").lower().endswith(".txt")
+            or len(file.filename) > 150
+            or any(c in file.filename for c in "/\\\r\n")
+        ):
+            raise HTTPException(422, "Choose a plain .txt file.")
+        data = file.file.read(65537)
+        text = templates.validate(data, template)
+        if len(text.splitlines()) > limit:
+            raise HTTPException(422, "Too many lines.")
+        return data, None
     data, result = uploads.validate(file, template)
     count = len(result["pages"]) if template == "pdf" else result["rows"]
     if count > limit:
@@ -245,7 +267,9 @@ def preview(
     owner = orders.identity(request, True)
     with database(orders.DB) as db:
         uploads.budget(db, request, owner)
-    _, result = validate(file, template, max_items)
+    data, result = validate(file, template, max_items)
+    if template in templates.TEXT:
+        return {"preview": uploads.parse(data, template)["text"][:1000]}
     return {
         "preview": (result["pages"][0] if template == "pdf" else result["text"])[:1000]
     }

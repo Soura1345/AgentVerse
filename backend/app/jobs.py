@@ -142,6 +142,8 @@ def work_once():
         elif order["template"] == "csv":
             structured = uploads.parse(order["input"], "csv")
             answer = csv_agent.ask(structured, order["question"])
+        elif order["template"] in ("resume", "code", "research"):
+            answer = uploads.parse(order["input"], order["template"])["text"]
         else:
             raise HTTPException(409, "Unknown execution template.")
         active_order(job)

@@ -1,3 +1,4 @@
+import Image from "next/image";
 import { useState } from "react";
 import { request } from "./tasks";
 import { registry } from "./registry";
@@ -72,6 +73,21 @@ export function ReportTools({
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
   function links(text: string) {
+    if (task.template === "research")
+      return text.split("\n").map((line, i) => (
+        <p key={i}>
+          {[
+            "https://www.rfc-editor.org/rfc/rfc8259.txt",
+            "https://www.rfc-editor.org/rfc/rfc4180.txt",
+          ].includes(line) ? (
+            <a href={line} rel="noreferrer" target="_blank">
+              {line}
+            </a>
+          ) : (
+            line
+          )}
+        </p>
+      ));
     return text.split(/(\[D\d+ p\. \d+\])/).map((s, i) => {
       const m = s.match(/^\[D(\d+) p\. (\d+)\]$/);
       return m && registry && Number(m[2]) <= (task.pages?.[+m[1] - 1] || 0) ? (
@@ -192,9 +208,9 @@ export function ReportTools({
                 </button>
               </div>
               {image && (
-                <img
+                <Image width={1600} height={1600} unoptimized
                   alt={"Document " + doc + " page " + page}
-                  style={{ width: "100%" }}
+                  style={{ width: "100%",height:"auto" }}
                   src={"data:image/png;base64," + image}
                 />
               )}

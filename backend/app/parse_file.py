@@ -107,6 +107,10 @@ if __name__ == "__main__":
             import base64
 
             result = base64.b64encode(render(data, int(kind.split(":")[1]))).decode()
+        elif kind in ("resume", "code", "research"):
+            import templates
+
+            result = templates.run(data, kind)
         elif kind == "pdf":
             result = extract({"pdf": data})
         else:
