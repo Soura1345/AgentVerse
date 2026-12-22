@@ -1,4 +1,5 @@
 """Order storage. Local development can use SQLite without a database server."""
+
 import os
 import sqlite3
 import time
@@ -26,8 +27,9 @@ def database(path):
     url = os.getenv("DATABASE_URL")
     try:
         if url:
-            with psycopg.connect(url, autocommit=True, row_factory=dict_row,
-                                 connect_timeout=5, prepare_threshold=None) as conn:
+            with psycopg.connect(
+                url, autocommit=True, row_factory=dict_row, connect_timeout=5, prepare_threshold=None
+            ) as conn:
                 yield PostgresOrders(conn)
         elif os.getenv("VERCEL") or os.getenv("APP_ENV") == "production":
             raise HTTPException(503, "Order storage is not configured.")
@@ -56,11 +58,14 @@ def transaction(db):
 def reserve(db, scope, seconds, limit, units=1):
     """Atomic fixed-window budget across all serverless instances."""
     bucket = int(time.time()) // seconds
-    row = db.execute("""INSERT INTO order_limits VALUES (?, ?, ?)
+    row = db.execute(
+        """INSERT INTO order_limits VALUES (?, ?, ?)
         ON CONFLICT (scope) DO UPDATE SET bucket=excluded.bucket,
         used=CASE WHEN order_limits.bucket=excluded.bucket
                   THEN order_limits.used+excluded.used ELSE excluded.used END
-        RETURNING used""", (scope, bucket, units)).fetchone()
+        RETURNING used""",
+        (scope, bucket, units),
+    ).fetchone()
     if row["used"] > limit:
         raise HTTPException(429, "Beta usage limit reached. Please retry later.")
 

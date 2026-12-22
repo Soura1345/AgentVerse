@@ -75,8 +75,7 @@ either field. See [OWASP session guidance](https://cheatsheetseries.owasp.org/ch
 
 External clients use GET and POST on the advertised `/api/auth/challenge`
 endpoint for a short-lived signed JWT. This exchange does not set a browser
-cookie. Existing bearer-based task access and ledger submissions remain
-separate. Contract accounts require a future
+cookie. Testnet orders use the session and CSRF header. Simulated tasks retain separate local tokens. Contract accounts require a future
 [SEP-45](https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0045.md)
 flow with a dedicated web authentication contract, domain-bound authorization
 entries, nonce expiry and verification of contract-account authorization

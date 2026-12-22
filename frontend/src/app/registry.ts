@@ -1,6 +1,7 @@
 import { checkWalletNetwork } from "./wallet-check";
 import { initializeWalletKit } from "./wallet";
 export const registry = process.env.NEXT_PUBLIC_REGISTRY_ID;
+export const escrowV2 = process.env.NEXT_PUBLIC_ESCROW_V2_ID;
 export type Draft = {
   id: number;
   name: string;
@@ -49,16 +50,18 @@ export async function escrow(
     amount: string;
     id: string;
     registry: string;
+    registry_version: number;
   },
-  action: "fund" | "release" | "refund",
+  action: "fund" | "release" | "refund" | "accept" | "dispute" | "finalize",
   progress: (s: string) => void,
-  beforeSend?: (envelope:string)=>Promise<void>,
+  beforeSend?: (envelope: string) => Promise<void>,
 ) {
-  if (!registry || registry !== order.registry)
+  const target = order.registry_version === 2 ? escrowV2 : registry;
+  if (!target || target !== order.registry)
     throw Error("Registry configuration mismatch.");
   const { Address, Contract, nativeToScVal, xdr } =
     await import("@stellar/stellar-sdk");
-  const contract = new Contract(registry);
+  const contract = new Contract(target);
   const buyer = new Address(order.buyer).toScVal();
   const nonce = xdr.ScVal.scvBytes(
     Uint8Array.from(order.id.match(/../g)!, (byte) => parseInt(byte, 16)),
@@ -73,12 +76,14 @@ export async function escrow(
           nativeToScVal(order.agent, { type: "u32" }),
           nativeToScVal(BigInt(order.amount), { type: "i128" }),
         )
-      : contract.call(
-          "settle",
-          buyer,
-          nonce,
-          nativeToScVal(action === "refund"),
-        );
+      : order.registry_version === 2
+        ? contract.call(action, buyer, nonce)
+        : contract.call(
+            "settle",
+            buyer,
+            nonce,
+            nativeToScVal(action === "refund"),
+          );
   return submit(order.buyer, operation, progress, beforeSend);
 }
 
@@ -86,7 +91,7 @@ async function submit(
   owner: string,
   operation: import("@stellar/stellar-sdk").xdr.Operation,
   progress: (s: string) => void,
-  beforeSend?: (envelope:string)=>Promise<void>,
+  beforeSend?: (envelope: string) => Promise<void>,
 ) {
   const { rpc, Networks, TransactionBuilder, BASE_FEE } =
     await import("@stellar/stellar-sdk");

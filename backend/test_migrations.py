@@ -1,4 +1,5 @@
 """Legacy API compatibility checks on temporary SQLite and optional test PostgreSQL."""
+
 import hashlib
 import os
 import secrets
@@ -9,13 +10,12 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import psycopg
-from fastapi.testclient import TestClient
-from psycopg.conninfo import make_conninfo
-from stellar_sdk import Address, Keypair, StrKey
-
 from app import orders
 from app.main import app
+from fastapi.testclient import TestClient
 from migrate import migrate
+from psycopg.conninfo import make_conninfo
+from stellar_sdk import Address, Keypair, StrKey
 
 REGISTRY = StrKey.encode_contract(bytes(range(32)))
 OWNER = Keypair.random().public_key
@@ -50,25 +50,48 @@ def seed(db, postgres):
         db.execute("INSERT INTO order_limits VALUES ('legacy', 1, 4)")
     for secret, registry, status, answer, amount in CASES:
         nonce = hashlib.sha256(secret.encode()).hexdigest()
-        db.execute("""INSERT INTO orders
+        db.execute(
+            """INSERT INTO orders
             (id, registry, owner, buyer, agent, name, amount, filename, input, status, answer)
             VALUES (?, ?, ?, ?, 2, 'DataMind AI', ?, 'synthetic.csv', ?, ?, ?)""",
-            (nonce, registry, OWNER if registry else "", BUYER if registry else "",
-             amount, None if answer else b"units\n100\n", status, answer))
+            (
+                nonce,
+                registry,
+                OWNER if registry else "",
+                BUYER if registry else "",
+                amount,
+                None if answer else b"units\n100\n",
+                status,
+                answer,
+            ),
+        )
 
 
 def check_reads():
     client = TestClient(app)
     for secret, registry, status, answer, amount in CASES:
-        with patch.multiple(orders, REGISTRY=registry, PUBLISHER=OWNER if registry else ""), \
-                patch.object(orders, "ledger", return_value=dict(
-                    owner=Address(OWNER), id=2, amount=int(amount), status=int(status=="Released"), refund_at=3600)):
+        with (
+            patch.multiple(orders, REGISTRY=registry, PUBLISHER=OWNER if registry else ""),
+            patch.object(
+                orders,
+                "ledger",
+                return_value=dict(
+                    owner=Address(OWNER),
+                    id=2,
+                    amount=int(amount),
+                    status=int(status == "Released"),
+                    refund_at=3600,
+                ),
+            ),
+        ):
             if registry:
                 with patch.object(orders, "identity", return_value=BUYER):
-                    assert client.post("/api/orders/claim", json={"secret":secret}).status_code == 200
+                    assert client.post("/api/orders/claim", json={"secret": secret}).status_code == 200
                     response = client.get("/api/orders/" + hashlib.sha256(secret.encode()).hexdigest())
             else:
-                response = client.post("/api/orders/status", headers={"Authorization": "Bearer " + secret})
+                response = client.post(
+                    "/api/orders/status", headers={"Authorization": "Bearer " + secret}
+                )
             assert response.status_code == 200, response.text
             row = response.json()
             assert row["id"] == hashlib.sha256(secret.encode()).hexdigest()
@@ -80,8 +103,11 @@ def snapshot(db):
 
 
 def verify(url=""):
-    with TemporaryDirectory() as folder, patch.object(orders, "DB", Path(folder) / "db"), \
-            patch.dict(os.environ, DATABASE_URL=url, APP_ENV="test", VERCEL="", VERCEL_ENV=""):
+    with (
+        TemporaryDirectory() as folder,
+        patch.object(orders, "DB", Path(folder) / "db"),
+        patch.dict(os.environ, DATABASE_URL=url, APP_ENV="test", VERCEL="", VERCEL_ENV=""),
+    ):
         target = {"url": url} if url else {"path": orders.DB}
         with orders.database(orders.DB) as db:
             seed(db, bool(url))
@@ -95,7 +121,10 @@ def verify(url=""):
                 assert new["network"] == ("testnet" if old["registry"] else "simulated")
                 assert new["created_at"] and new["updated_at"] and new["version"] >= 1
             if url:
-                assert db.execute("SELECT used FROM order_limits WHERE scope='legacy'").fetchone()["used"] == 4
+                assert (
+                    db.execute("SELECT used FROM order_limits WHERE scope='legacy'").fetchone()["used"]
+                    == 4
+                )
         assert migrate(**target) == []
         with orders.database(orders.DB) as db:
             assert snapshot(db) == after
@@ -122,7 +151,9 @@ def check_atomicity():
         else:
             raise AssertionError("Expected backfill mismatch to roll back")
         with closing(sqlite3.connect(path)) as db, db:
-            assert not db.execute("SELECT 1 FROM sqlite_master WHERE name='schema_migrations'").fetchone()
+            assert not db.execute(
+                "SELECT 1 FROM sqlite_master WHERE name='schema_migrations'"
+            ).fetchone()
             assert "network" not in {row[1] for row in db.execute("PRAGMA table_info(orders)")}
             db.execute("DROP TRIGGER change_amount")
         migrate(path)

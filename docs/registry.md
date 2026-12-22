@@ -1,3 +1,8 @@
+> **Version note** — This guide describes the original registry. For new installations,
+> use [operations](operations.md) to seed and verify listings and
+> [escrow v2](escrow-v2.md) for the new settlement policy. Testnet purchases
+> now require wallet sign-in and a running worker.
+
 # Agent registry on Stellar Testnet
 
 The creator studio saves drafts in browser storage, separately for each connected address and for guests. Anyone with access to the same browser profile can read them. Wallet connection supplies an address. Only a signed transaction can change a registry entry.

@@ -1,4 +1,5 @@
 """Bounded request bodies and private file processing."""
+
 import hashlib
 import json
 import subprocess
@@ -30,7 +31,9 @@ class BodyLimit:
                 return
             body.extend(message["body"])
             if len(body) > cap:
-                return await JSONResponse({"detail": "Choose a file up to 4 MiB."}, 413)(scope, receive, send)
+                return await JSONResponse({"detail": "Choose a file up to 4 MiB."}, 413)(
+                    scope, receive, send
+                )
             if not message.get("more_body"):
                 break
 
@@ -50,7 +53,12 @@ def parse(data, kind):
     try:
         result = subprocess.run(
             [sys.executable, "-I", str(Path(__file__).with_name("parse_file.py")), kind],
-            input=data, capture_output=True, timeout=12, check=True, env={})
+            input=data,
+            capture_output=True,
+            timeout=12,
+            check=True,
+            env={},
+        )
         response = json.loads(result.stdout)
     except (subprocess.SubprocessError, ValueError, OSError):
         raise HTTPException(422, "File exceeded processing limits. Use a simpler file.") from None
@@ -61,10 +69,13 @@ def parse(data, kind):
 
 def validate(file, kind):
     name = file.filename or ""
-    if (len(name.encode()) > 200 or any(ord(c) < 32 or c in "/\\" for c in name)
-            or not name.lower().endswith("." + kind)):
+    if (
+        len(name.encode()) > 200
+        or any(ord(c) < 32 or c in "/\\" for c in name)
+        or not name.lower().endswith("." + kind)
+    ):
         raise HTTPException(422, f"Choose a .{kind} file with a simple filename.")
-    data = file.file.read(LIMIT+1)
+    data = file.file.read(LIMIT + 1)
     return data, parse(data, kind)
 
 
@@ -78,9 +89,21 @@ def budget(db, request, wallet):
 
 def cleanup(db, now=None):
     now = int(time.time()) if now is None else now
-    db.execute("UPDATE orders SET input=NULL, question='' WHERE upload_expires<=? AND input IS NOT NULL", (now,))
+    db.execute(
+        "UPDATE orders SET input=NULL, question='' WHERE upload_expires<=? AND input IS NOT NULL", (now,)
+    )
     db.execute("UPDATE orders SET filename='' WHERE filename_expires<=? AND filename!=''", (now,))
     db.execute("UPDATE orders SET answer='' WHERE result_expires<=? AND answer!=''", (now,))
+    db.execute(
+        "DELETE FROM order_limits WHERE scope LIKE ? AND bucket<?",
+        (
+            "ip:%",
+            now // 60 - 1440,
+        ),
+    )
+    db.execute(
+        "DELETE FROM order_limits WHERE scope LIKE ? AND bucket<?", ("upload:%", now // 60 - 1440)
+    )
     db.execute("DELETE FROM download_grants WHERE expires_at<=?", (now,))
     db.execute("DELETE FROM auth_challenges WHERE expires_at<=?", (now,))
     db.execute("DELETE FROM auth_sessions WHERE expires_at<=?", (now,))

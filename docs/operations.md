@@ -3,7 +3,11 @@
 Run migrations before starting any service. Back up and restore into a disposable database first.
 Keep the original registry in REGISTRY_ID and AGENT_PUBLISHER set to its bootstrap publisher.
 Bearer-only Testnet access ended with migration 005. The authenticated claim route remains
-available for old profiles. Preserve the original browser origin until claims complete.
+available for old profiles. During a staged migration set LEGACY_STATUS_UNTIL to a
+specific Unix cutoff, for example 30 days after rollout. Until then the old
+status URL accepts a secret only with a matching session, HTTPS Origin and
+CSRF token. The default disables that route. No public order is readable by
+bearer alone. Older receipts outside RPC retention stay local for manual review. Preserve the original browser origin until claims complete.
 Simulated orders use separate local bearer storage.
 
 Install the units in infrastructure/systemd on a Linux host with the application in
@@ -30,7 +34,14 @@ does not hide public on-chain fields.
 
 Run backend/worker.py under a supervisor alongside the API with the same database,
 registry and model configuration. Enable agentverse-worker.service on the worker
-host. SQLite demos run a polling thread automatically. Jobs are leased for five
+host. SQLite demos run a polling thread automatically. The worker also checks expiry every five minutes while idle. Jobs are leased for five
 minutes with at most three claims per attempt. A retry creates another attempt
 on the same funded order. Monitor queue age, expired leases and model budgets.
 Only approved built-in handlers execute. External adapters are disabled.
+
+Upload review follows the [OWASP file upload guidance](https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html).
+The file cap is 4 MiB with 64 KiB of additional request framing. Linux production
+parsers have a 384 MiB address-space limit and a 12-second wall clock timeout.
+Use Linux for the parser service, restrict network egress and run as a low-privilege
+user. The macOS development parser watches resident memory. Windows has only the
+subprocess timeout. File processing does not provide antivirus scanning.

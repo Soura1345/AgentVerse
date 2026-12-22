@@ -1,4 +1,5 @@
 """Owner-scoped discovery, immutable revisions and fixed execution templates."""
+
 import json
 import os
 from typing import Literal
@@ -41,9 +42,12 @@ KEY = "network=? AND registry=? AND publisher=? AND listing_id=?"
 
 
 def save(db, owner, draft):
-    db.execute("""INSERT INTO agents (network,registry,publisher,listing_id,draft)
+    db.execute(
+        """INSERT INTO agents (network,registry,publisher,listing_id,draft)
         VALUES (?,?,?,?,?) ON CONFLICT(network,registry,publisher,listing_id)
-        DO UPDATE SET draft=excluded.draft""", (*scope(owner, draft.agent), draft.checked().model_dump_json()))
+        DO UPDATE SET draft=excluded.draft""",
+        (*scope(owner, draft.agent), draft.checked().model_dump_json()),
+    )
 
 
 def chain(owner, agent):
@@ -51,8 +55,12 @@ def chain(owner, agent):
 
 
 def agrees(draft, value):
-    return bool(value and value["name"] == draft.name and value["active"] == draft.active
-                and str(value["price_stroops"]) == draft.amount)
+    return bool(
+        value
+        and value["name"] == draft.name
+        and value["active"] == draft.active
+        and str(value["price_stroops"]) == draft.amount
+    )
 
 
 def index(db, owner, draft, approved=False):
@@ -60,43 +68,88 @@ def index(db, owner, draft, approved=False):
     if orders.REGISTRY and not agrees(draft, chain(owner, draft.agent)):
         raise HTTPException(409, "Confirm the exact listing on Testnet before indexing.")
     with transaction(db):
+        # Serialize concurrent publishes for the same owner and listing.
+        db.execute("UPDATE agents SET live_version=live_version WHERE " + KEY, key)
         row = db.execute("SELECT * FROM agents WHERE " + KEY, key).fetchone()
         if not row or Draft.model_validate_json(row["draft"]) != draft:
             raise HTTPException(409, "Save this draft before publishing.")
         revision = row["live_version"] + 1
         metadata = draft.model_dump_json()
         if row["live_version"]:
-            prev = db.execute("SELECT metadata,moderation FROM agent_versions WHERE " + KEY +
-                              " AND revision=?", (*key, revision-1)).fetchone()
+            prev = db.execute(
+                "SELECT metadata,moderation FROM agent_versions WHERE " + KEY + " AND revision=?",
+                (*key, revision - 1),
+            ).fetchone()
             if prev["metadata"] == metadata and (not approved or prev["moderation"] == "approved"):
-                db.execute("UPDATE agents SET discoverable=? WHERE " + KEY,
-                           (int(draft.active and draft.visibility == "public" and prev["moderation"] == "approved"), *key))
+                db.execute(
+                    "UPDATE agents SET discoverable=? WHERE " + KEY,
+                    (
+                        int(
+                            draft.active
+                            and draft.visibility == "public"
+                            and prev["moderation"] == "approved"
+                        ),
+                        *key,
+                    ),
+                )
                 return prev["moderation"]
         moderation = "approved" if approved else "pending"
-        db.execute("INSERT INTO agent_versions VALUES (?,?,?,?,?,?,?)", (*key, revision, metadata, moderation))
+        db.execute(
+            "INSERT INTO agent_versions VALUES (?,?,?,?,?,?,?)", (*key, revision, metadata, moderation)
+        )
         visible = int(approved and draft.active and draft.visibility == "public")
-        if not db.execute("UPDATE agents SET live_version=?, discoverable=? WHERE " + KEY +
-                          " AND live_version=? AND draft=?", (revision, visible, *key, revision-1, row["draft"])).rowcount:
+        if not db.execute(
+            "UPDATE agents SET live_version=?, discoverable=? WHERE "
+            + KEY
+            + " AND live_version=? AND draft=?",
+            (revision, visible, *key, revision - 1, row["draft"]),
+        ).rowcount:
             raise HTTPException(409, "Draft changed. Refresh before publishing.")
         return moderation
 
 
 def seed(db):
     for agent, template, name, price, description, category, sample, limit in (
-        (2, "csv", "DataMind AI", "100000000", "Profile CSV ranges, averages and missing values.",
-         "Analytics", "Units · min 80 · mean 100 · max 120", 10000),
-        (3, "pdf", "Document AI", "30000000", "Summarize a PDF or ask a question with page references.",
-         "Documents", "The report covers the second quarter [p. 2].", 25),
+        (
+            2,
+            "csv",
+            "DataMind AI",
+            "100000000",
+            "Profile CSV ranges, averages and missing values.",
+            "Analytics",
+            "Units · min 80 · mean 100 · max 120",
+            10000,
+        ),
+        (
+            3,
+            "pdf",
+            "Document AI",
+            "30000000",
+            "Summarize a PDF or ask a question with page references.",
+            "Documents",
+            "The report covers the second quarter [p. 2].",
+            25,
+        ),
     ):
         owner = orders.PUBLISHER
         if db.execute("SELECT 1 FROM agents WHERE " + KEY, scope(owner, agent)).fetchone():
             continue
-        value = chain(owner, agent) if orders.REGISTRY else dict(name=name, price_stroops=price, active=True)
+        value = (
+            chain(owner, agent) if orders.REGISTRY else dict(name=name, price_stroops=price, active=True)
+        )
         if not value:
             continue
-        draft = Draft(agent=agent, name=value["name"], amount=str(value["price_stroops"]),
-                      active=value["active"], description=description, category=category,
-                      template=template, sample=sample, max_items=limit)
+        draft = Draft(
+            agent=agent,
+            name=value["name"],
+            amount=str(value["price_stroops"]),
+            active=value["active"],
+            description=description,
+            category=category,
+            template=template,
+            sample=sample,
+            max_items=limit,
+        )
         save(db, owner, draft)
         index(db, owner, draft, True)
 
@@ -111,16 +164,26 @@ def listings(db, owner=None, agent=None):
         query += " AND publisher=? AND listing_id=?"
         args += (owner, agent)
     rows = db.execute(query + " ORDER BY publisher,listing_id DESC", args).fetchall()
-    return [dict(**json.loads(r["metadata"]), registry=orders.REGISTRY, owner=r["publisher"],
-                 revision=r["live_version"], input_type=TEMPLATES[json.loads(r["metadata"])["template"]][0])
-            for r in rows]
+    return [
+        dict(
+            **json.loads(r["metadata"]),
+            registry=orders.REGISTRY,
+            owner=r["publisher"],
+            revision=r["live_version"],
+            escrow=orders.ESCROW_V2 or orders.REGISTRY,
+            input_type=TEMPLATES[json.loads(r["metadata"])["template"]][0],
+        )
+        for r in rows
+    ]
 
 
 def quote(db, owner, agent, amount, revision):
     items = listings(db, owner, agent)
     if items and items[0]["amount"] == amount and items[0]["revision"] == revision:
         item = items[0]
-        if not orders.REGISTRY or agrees(Draft(**{k:item[k] for k in Draft.model_fields}), chain(owner, agent)):
+        if not orders.REGISTRY or agrees(
+            Draft(**{k: item[k] for k in Draft.model_fields}), chain(owner, agent)
+        ):
             return item
     raise HTTPException(409, "Listing changed. Refresh the marketplace.")
 
@@ -137,8 +200,10 @@ def validate(file, template, limit):
 def drafts(request: Request):
     owner = orders.identity(request)
     with database(orders.DB) as db:
-        rows = db.execute("SELECT draft FROM agents WHERE registry=? AND publisher=? AND network='testnet'",
-                          (orders.REGISTRY, owner)).fetchall()
+        rows = db.execute(
+            "SELECT draft FROM agents WHERE registry=? AND publisher=? AND network='testnet'",
+            (orders.REGISTRY, owner),
+        ).fetchall()
         return [json.loads(row["draft"]) for row in rows]
 
 
@@ -151,8 +216,12 @@ def edit(draft: Draft, request: Request):
 
 
 @router.post("/preview")
-def preview(request: Request, template: Literal["csv","pdf"] = Form(),
-            max_items: int = Form(ge=1, le=10000), file: UploadFile = File()):
+def preview(
+    request: Request,
+    template: Literal["csv", "pdf"] = Form(),
+    max_items: int = Form(ge=1, le=10000),
+    file: UploadFile = File(),
+):
     owner = orders.identity(request, True)
     with database(orders.DB) as db:
         uploads.budget(db, request, owner)
@@ -164,4 +233,8 @@ def preview(request: Request, template: Literal["csv","pdf"] = Form(),
 def publish(draft: Draft, request: Request):
     owner = orders.identity(request, True)
     with database(orders.DB) as db:
-        return {"moderation": index(db, owner, draft.checked(), owner in os.getenv("APPROVED_CREATORS","").split(","))}
+        return {
+            "moderation": index(
+                db, owner, draft.checked(), owner in os.getenv("APPROVED_CREATORS", "").split(",")
+            )
+        }

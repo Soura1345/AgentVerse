@@ -68,6 +68,7 @@ jobs:
           python -m pip check
       - run: python test_document.py
       - run: |
+          python test_recovery.py
           python test_auth.py
           python test_migrations.py
           python test_orders.py
@@ -86,6 +87,8 @@ jobs:
       - run: |
           rustup toolchain install 1.100.1 --profile minimal --target wasm32v1-none
           rustup override set 1.100.1
+      - run: cargo test --locked -p escrow-v2
       - run: cargo test --locked -p agent-registry
       - run: cargo install --locked stellar-cli --version 30.0.1
       - run: stellar contract build --package agent-registry
+      - run: stellar contract build --package escrow-v2

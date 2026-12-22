@@ -53,7 +53,7 @@ For live PDF analysis, add a [Gemini API key](https://aistudio.google.com/apikey
 GEMINI_API_KEY=replace_with_your_key
 ```
 
-The backend defaults to `gemini-3.6-flash`. If needed, set `GEMINI_MODEL` in the same file to a model available to your account. You can browse the catalog and save local drafts without a key.
+The backend defaults to `gemini-3.6-flash`. If needed, set `GEMINI_MODEL` in the same file to a model available to your account. You can browse the catalog and run CSV analysis without a model key.
 
 After setup, running `npm run dev` from `frontend/` starts FastAPI automatically using `backend/.venv` when the local API is offline. It reuses a healthy backend on port 8000. The browser calls `/api/agents` and `/api/orders` through Next.js.
 
@@ -88,23 +88,23 @@ Open [AgentVerse](http://127.0.0.1:3001), [API health](http://127.0.0.1:8000/hea
 3. Review the result and release payment. Reload **Tasks** to see the settled order.
 4. Repeat with Document AI and [sample.pdf](backend/sample.pdf). Ask **How much does DataMind AI cost?** and check the answer against page 2. Leave the question blank for a summary.
 
-Order access tokens stay in browser storage. Anyone with the token can read the result. Keep this browser profile and origin to retain dashboard access. Production uses PostgreSQL. Local development defaults to SQLite unless you configure `DATABASE_URL`. Successful runs and settlement clear uploads. Run the scheduled cleanup service to purge uploads after 24 hours. See [operations](docs/operations.md).
+The simulated demo keeps its access tokens in the original browser. Testnet history belongs to the verified buyer. Open Tasks in the original browser after sign-in to claim older orders. Production uses PostgreSQL. Local development defaults to SQLite unless you configure `DATABASE_URL`. Successful runs and settlement clear uploads. Run the scheduled cleanup service to purge uploads after 24 hours. See [operations](docs/operations.md).
 
 > **Privacy and limits** — Use non-confidential PDFs. FastAPI sends extracted text and your question to Gemini. Choose an unencrypted PDF with selectable text, up to 4 MiB in the browser, 25 pages and 50,000 extracted characters. Questions can contain up to 1,000 characters. Image-only scans require OCR before upload. Verify generated citations against the original document.
 
 ## Wallet sign-in
 
-Connect a classic Stellar Testnet wallet and choose **Sign in with wallet** to verify your account for 15 minutes. The one-time signature stays off the ledger. You can set a display name and avatar, sign out, or disconnect from the wallet menu. See [wallet authentication](docs/wallet-auth.md) for HTTPS setup and offline tests. Existing task access still uses the original browser tokens.
+Connect a classic Stellar Testnet wallet and choose **Sign in with wallet** to verify your account for 15 minutes. The one-time signature stays off the ledger. You can set a display name and avatar, sign out, or disconnect from the wallet menu. See [wallet authentication](docs/wallet-auth.md) for HTTPS setup and offline tests. After a successful claim, sign in with the same buyer on other devices to retrieve the order.
 
 ## Creator studio and Stellar Testnet
 
 Select **Connect wallet** to view a Stellar address and its Testnet XLM balance. The wallet menu also supports copying the address, refreshing the balance and disconnecting.
 
-- **Save a draft** in Creator studio with a name, numeric listing ID, XLM price and active flag. Guest drafts and each wallet’s drafts are stored separately in the current browser profile. Connect first if you plan to publish.
+- **Save a draft** in Creator studio with a name, numeric listing ID, XLM price and active flag. Sign in first. Each draft belongs to a verified publisher.
 - **Publish to Testnet** requires a funded Testnet wallet and a deployed registry. Follow the [registry guide](docs/registry.md) to deploy the contract, configure the frontend and read back a listing.
 - **Update a listing** by reusing its ID under the same wallet. The contract requires publisher authorization and stores the name, price in stroops and active flag. Clear **Active listing** and publish again to mark it inactive.
 
-The configured marketplace reads listing IDs 2 and 3 from one publisher. Other listings can be published as metadata but have no execution service.
+Run `python resync.py` from the backend to bootstrap known listing IDs 2 and 3. Publishers can share numeric IDs. Each approved listing uses a versioned CSV or PDF template. See the [operations guide](docs/operations.md) for indexing, workers, expiry and [escrow v2](docs/escrow-v2.md).
 
 ## Architecture
 
@@ -112,12 +112,13 @@ The configured marketplace reads listing IDs 2 and 3 from one publisher. Other l
 flowchart LR
     UI[Next.js and React] -->|Listings and orders| API[FastAPI]
     API --> Database[(PostgreSQL or local SQLite)]
-    API --> CSV[CSV analysis]
+    Database --> Worker[Leased worker jobs]
+    Worker --> CSV[CSV analysis]
     API -->|Verify listings and escrow| RPC
-    API --> Graph[LangGraph workflow]
+    Worker --> Graph[LangGraph workflow]
     Graph --> Extract[pypdf text extraction]
     Extract -->|Numbered pages| Gemini[Gemini]
-    UI -->|Theme and drafts| Storage[Browser local storage]
+    UI -->|Theme and simulated tasks| Storage[Browser local storage]
     UI -->|Testnet balance| Horizon[Stellar Horizon]
     UI <-->|Signature request| Wallet[Stellar Wallets Kit]
     UI -->|Simulate, submit and poll| RPC[Stellar RPC]
@@ -157,8 +158,13 @@ The local API runs at [http://127.0.0.1:8000](http://127.0.0.1:8000). Keep it lo
 | GET | `/` | Project, status and network |
 | GET | `/health` | API health |
 | GET | `/agents` | Agent IDs, names, availability, amounts in stroops, registry and publisher |
-| POST | `/orders` | Multipart agent, amount, buyer, file and optional question. Returns a secret |
-| POST | `/orders/{action}` | Use the secret as a bearer token for status or run. Demo also supports fund, release and refund |
+| POST | `/orders` | Multipart agent, publisher, revision, amount, file and optional question. Testnet derives buyer from session |
+| POST | `/orders/{action}` | Demo only. Bearer token for status, run, fund, release or refund |
+| GET | `/orders`, `/orders/{id}` | Authenticated buyer history with status, limit and offset |
+| POST | `/orders/claim` | Migrate an original order secret under a verified buyer session |
+| POST | `/orders/{id}/run` | Enqueue an eligible funded order |
+| POST | `/orders/{id}/download` | Issue a one-use result grant for 60 seconds |
+| GET | `/orders/{id}/result` | Send the grant in X-Download with the same buyer session |
 | POST | `/documents/analyze` | Demo-only PDF analysis using multipart fields `file` and optional `question` |
 | GET | `/docs` | Interactive Swagger UI |
 
@@ -217,13 +223,12 @@ Run `docker compose stop` to stop the containers and retain the PostgreSQL volum
 | HTTP 400, 413 or 422 | Check that the upload is a readable, unencrypted PDF with selectable text and meets the size, page and character limits. |
 | HTTP 503 | Check `/api/ready`, database connectivity, Gemini configuration and Testnet RPC availability. |
 | HTTP 502 | Check Gemini credentials, model access, quota and connectivity. |
-| Drafts seem to have disappeared | Use the same browser profile, site origin and connected address or return to guest mode. |
+| Drafts seem to have disappeared | Sign in with the original creator account and confirm the registry. |
 | Publishing is disabled | Connect a wallet, configure `NEXT_PUBLIC_REGISTRY_ID` and restart Next.js. |
 
 ## Roadmap
 
 - Verify signed orders in browser wallet extensions and live timeout refunds.
-- Index published registry entries in the marketplace.
 - Support approved third-party agents and developer earnings.
 - Add document retrieval with PostgreSQL and pgvector.
-- Add dispute resolution and verified reviews for paid tasks.
+- Add verified reviews for completed tasks.

@@ -15,7 +15,11 @@ export default defineConfig({
     },
     {
       command: "npm run dev -- --hostname 127.0.0.1 --port 3001",
-      env: { NEXT_PUBLIC_API_URL: api, NEXT_PUBLIC_REGISTRY_ID: "" },
+      env: {
+        NEXT_PUBLIC_API_URL: api,
+        NEXT_PUBLIC_REGISTRY_ID: "",
+        NEXT_PUBLIC_ESCROW_V2_ID: "",
+      },
       url: baseURL,
       timeout: 120000,
     },

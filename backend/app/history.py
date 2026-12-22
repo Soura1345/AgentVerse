@@ -1,4 +1,5 @@
 """Record transaction intent before broadcast. Only RPC evidence confirms a payment."""
+
 import time
 
 from fastapi import HTTPException
@@ -9,10 +10,14 @@ RPC = "https://soroban-testnet.stellar.org"
 
 def invocation(xdr):
     env = TransactionEnvelope.from_xdr(xdr, Network.TESTNET_NETWORK_PASSPHRASE)
-    op, = env.transaction.operations
+    (op,) = env.transaction.operations
     call = op.host_function.invoke_contract
-    return (env.hash_hex(), Address.from_xdr_sc_address(call.contract_address).address,
-            call.function_name.sc_symbol.decode(), [scval.to_native(arg) for arg in call.args])
+    return (
+        env.hash_hex(),
+        Address.from_xdr_sc_address(call.contract_address).address,
+        call.function_name.sc_symbol.decode(),
+        [scval.to_native(arg) for arg in call.args],
+    )
 
 
 def matches(order, action, receipt):
@@ -22,13 +27,31 @@ def matches(order, action, receipt):
         return False
     if action == "fund":
         return method == "hire" and args == prefix + [
-            Address(order["owner"]), order["agent"], int(order["amount"])]
-    return (method == "settle" and action in ("release", "refund") and
-            args == prefix + [action == "refund"])
+            Address(order["owner"]),
+            order["agent"],
+            int(order["amount"]),
+        ]
+    if order["registry_version"] == 2:
+        if method == "resolve":
+            return (
+                action == "resolve"
+                and len(args) == 3
+                and args[:2] == prefix
+                and isinstance(args[2], bool)
+            )
+        return (
+            method in ("accept", "dispute", "deliver", "finalize")
+            and method == action
+            and args == prefix
+        )
+    return (
+        method == "settle" and action in ("release", "refund") and args == prefix + [action == "refund"]
+    )
 
 
 def record(db, order, action, tx_hash, status="pending", ledger=None):
-    db.execute("""INSERT INTO order_transactions
+    db.execute(
+        """INSERT INTO order_transactions
         (network,registry,order_id,action,tx_hash,ledger,confirmation,submitted_at)
         VALUES ('testnet',?,?,?,?,?,?,?)
         ON CONFLICT(network,registry,tx_hash) DO UPDATE
@@ -36,11 +59,18 @@ def record(db, order, action, tx_hash, status="pending", ledger=None):
         WHERE order_transactions.confirmation!='confirmed'
           AND order_transactions.order_id=excluded.order_id
           AND order_transactions.action=excluded.action""",
-        (order["registry"], order["id"], action, tx_hash, ledger, status, int(time.time())))
+        (order["registry"], order["id"], action, tx_hash, ledger, status, int(time.time())),
+    )
 
 
 def register(db, order, action, envelope):
     try:
+        tx = TransactionEnvelope.from_xdr(envelope, Network.TESTNET_NETWORK_PASSPHRASE).transaction
+        if (
+            tx.source.account_id != order["buyer"]
+            or not time.time() < tx.preconditions.time_bounds.max_time <= time.time() + 180
+        ):
+            raise ValueError
         receipt = invocation(envelope)
         if not matches(order, action, receipt):
             raise ValueError
@@ -51,8 +81,11 @@ def register(db, order, action, envelope):
 
 
 def reconcile(db, order):
-    for row in db.execute("""SELECT * FROM order_transactions WHERE order_id=?
-        AND confirmation='pending'""", (order["id"],)).fetchall():
+    for row in db.execute(
+        """SELECT * FROM order_transactions WHERE order_id=?
+        AND confirmation='pending'""",
+        (order["id"],),
+    ).fetchall():
         try:
             with SorobanServer(RPC) as server:
                 result = server.get_transaction(row["tx_hash"])
@@ -68,6 +101,11 @@ def reconcile(db, order):
         except Exception:
             # A failed RPC lookup must not enable another transfer.
             continue
-    return [dict(row) for row in db.execute("""SELECT action,tx_hash,ledger,confirmation
+    return [
+        dict(row)
+        for row in db.execute(
+            """SELECT action,tx_hash,ledger,confirmation
         FROM order_transactions WHERE order_id=? ORDER BY submitted_at DESC""",
-        (order["id"],)).fetchall()]
+            (order["id"],),
+        ).fetchall()
+    ]

@@ -1,4 +1,5 @@
 """Single-use parser process. It receives file bytes and no application credentials."""
+
 import json
 import logging
 import sys
@@ -7,6 +8,7 @@ from pathlib import Path
 
 if sys.platform != "win32":
     import resource
+
     resource.setrlimit(resource.RLIMIT_CPU, (8, 9))
     limit = 384 * 1024**2
     if sys.platform == "linux":

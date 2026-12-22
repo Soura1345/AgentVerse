@@ -12,7 +12,12 @@ def analyze_csv(data: bytes) -> str:
     try:
         reader = csv.reader(StringIO(data.decode("utf-8-sig"), newline=""), strict=True)
         headers = [name.strip() for name in next(reader)]
-        if any(len(h) > 128 for h in headers) or not 1 <= len(headers) <= 50 or not all(headers) or len(set(headers)) != len(headers):
+        if (
+            any(len(h) > 128 for h in headers)
+            or not 1 <= len(headers) <= 50
+            or not all(headers)
+            or len(set(headers)) != len(headers)
+        ):
             raise HTTPException(422, "Use 1–50 unique, nonempty column names.")
         columns = [[] for _ in headers]
         count = 0
@@ -38,8 +43,7 @@ def analyze_csv(data: bytes) -> str:
         try:
             numbers = list(map(float, values))
             if numbers and all(map(math.isfinite, numbers)):
-                summary += (f" · min {min(numbers):g} · mean {fmean(numbers):g}"
-                            f" · max {max(numbers):g}")
+                summary += f" · min {min(numbers):g} · mean {fmean(numbers):g} · max {max(numbers):g}"
             else:
                 raise ValueError
         except (ValueError, OverflowError):

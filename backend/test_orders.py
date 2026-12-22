@@ -1,39 +1,51 @@
 """Offline order lifecycle checks. Run with python test_orders.py."""
+
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+from app import document_agent, orders
+from app.main import app
 from fastapi.testclient import TestClient
 from langchain_core.messages import AIMessage
-from stellar_sdk import Address, Keypair, scval
-
-from app.main import app
-from app import orders
 from migrate import migrate
+from stellar_sdk import Address, Keypair, scval
 
 client = TestClient(app)
 root = Path(__file__).parent
 
 
 def create(agent, amount, filename, buyer="", data=None):
-    return client.post("/orders", data={"agent": agent, "amount": amount, "buyer": buyer, "publisher":orders.PUBLISHER},
-                       files={"file": (filename, data if data is not None else (root / filename).read_bytes())})
+    return client.post(
+        "/orders",
+        data={"agent": agent, "amount": amount, "buyer": buyer, "publisher": orders.PUBLISHER},
+        files={"file": (filename, data if data is not None else (root / filename).read_bytes())},
+    )
 
 
 def action(secret, name, code=200):
     r = client.post("/orders/" + name, headers={"Authorization": "Bearer " + secret})
     assert r.status_code == code, r.text
-    if name == "run" and code == 200 and r.json()["status"]=="Queued":
+    if name == "run" and code == 200 and r.json()["status"] == "Queued":
         assert orders.jobs.work_once()
         return action(secret, "status")
     return r.json()
 
 
-with TemporaryDirectory() as folder, patch.object(orders, "DB", Path(folder) / "db"), \
-        patch.multiple(orders, REGISTRY="", PUBLISHER=""), \
-        patch.dict(orders.os.environ, GEMINI_API_KEY="offline", APP_ENV="test",
-                   VERCEL="", VERCEL_ENV="", DATABASE_URL=orders.os.getenv("TEST_DATABASE_URL", "")), \
-        patch.object(orders.document_agent, "ChatGoogleGenerativeAI") as model:
+with (
+    TemporaryDirectory() as folder,
+    patch.object(orders, "DB", Path(folder) / "db"),
+    patch.multiple(orders, REGISTRY="", PUBLISHER=""),
+    patch.dict(
+        orders.os.environ,
+        GEMINI_API_KEY="offline",
+        APP_ENV="test",
+        VERCEL="",
+        VERCEL_ENV="",
+        DATABASE_URL=orders.os.getenv("TEST_DATABASE_URL", ""),
+    ),
+    patch.object(document_agent, "ChatGoogleGenerativeAI") as model,
+):
     url = orders.os.getenv("TEST_DATABASE_URL")
     if url:
         migrate(url=url)
@@ -48,8 +60,11 @@ with TemporaryDirectory() as folder, patch.object(orders, "DB", Path(folder) / "
         assert client.get("/api/ready").status_code == 503
     catalog = client.get("/api/agents")
     assert catalog.status_code == 200 and catalog.json() == client.get("/agents").json()
-    created = client.post("/api/orders", data={"agent": 2, "amount": "100000000"},
-                          files={"file": ("sample.csv", (root / "sample.csv").read_bytes())})
+    created = client.post(
+        "/api/orders",
+        data={"agent": 2, "amount": "100000000"},
+        files={"file": ("sample.csv", (root / "sample.csv").read_bytes())},
+    )
     assert created.status_code == 200, created.text
     headers = {"Authorization": "Bearer " + created.json()["secret"]}
     status = client.post("/api/orders/status", headers=headers)
@@ -88,17 +103,25 @@ with TemporaryDirectory() as folder, patch.object(orders, "DB", Path(folder) / "
             assert action(secret, "refund")["status"] == "Refunded"
             action(secret, "run", 409)
 
-    assert create(2, "100000000", "invalid.csv", data=b"n\n" + b"1"*4194304).status_code == 413
+    assert create(2, "100000000", "invalid.csv", data=b"n\n" + b"1" * 4194304).status_code == 413
     assert create(2, "100000000", "bad.csv", data=b"a\n\x00").status_code == 422
     old = create(2, "100000000", "sample.csv").json()["secret"]
     with orders.database(orders.DB) as db:
         db.execute("UPDATE orders SET upload_expires=1 WHERE id=?", (orders.auth.digest(old),))
         orders.uploads.cleanup(db)
-        assert db.execute("SELECT input FROM orders WHERE id=?", (orders.auth.digest(old),)).fetchone()["input"] is None
+        assert (
+            db.execute("SELECT input FROM orders WHERE id=?", (orders.auth.digest(old),)).fetchone()[
+                "input"
+            ]
+            is None
+        )
     action(old, "fund", 409)
 
     buyer, owner = (Keypair.random().public_key for _ in range(2))
-    with patch.multiple(orders, REGISTRY="contract", PUBLISHER=owner), patch.object(orders, "ledger") as rpc:
+    with (
+        patch.multiple(orders, REGISTRY="contract", PUBLISHER=owner),
+        patch.object(orders, "ledger") as rpc,
+    ):
         rpc.return_value = {"name": "CSV", "active": True, "price_stroops": 123}
         with orders.database(orders.DB) as db:
             orders.catalog.seed(db)
@@ -108,7 +131,9 @@ with TemporaryDirectory() as folder, patch.object(orders, "DB", Path(folder) / "
             rpc.return_value = None
             assert client.get(path).json()["buyer"] == buyer
             assert client.post(path + "/run").json()["status"] == "Awaiting funding"
-            assert rpc.call_args.args[0] == scval.to_vec([scval.to_address(buyer), scval.to_bytes(bytes.fromhex(nonce))])
+            assert rpc.call_args.args[0] == scval.to_vec(
+                [scval.to_address(buyer), scval.to_bytes(bytes.fromhex(nonce))]
+            )
             rpc.return_value = dict(owner=Address(owner), id=2, amount=1, status=0, refund_at=3600)
             assert client.post(path + "/run").status_code == 409
             rpc.return_value["amount"] = 123
@@ -127,16 +152,16 @@ with TemporaryDirectory() as folder, patch.object(orders, "DB", Path(folder) / "
             assert "mean 100" in client.get(path + "/result", headers=headers).text
             assert client.get(path + "/result", headers=headers).status_code == 403
             session.return_value = owner
-            assert client.get(path).status_code == client.get(path+"/result").status_code == 404
-            assert client.post(path+"/run").status_code == 404
+            assert client.get(path).status_code == client.get(path + "/result").status_code == 404
+            assert client.post(path + "/run").status_code == 404
             assert not client.get("/api/orders").json()["items"]
 print("PASS: shared orders, funding checks, execution, settlement, retry and refund")
 
 if orders.os.getenv("TEST_DATABASE_URL"):
     import secrets
 
-    from fastapi import HTTPException
     from app.storage import reserve
+    from fastapi import HTTPException
 
     with patch.dict(orders.os.environ, DATABASE_URL=orders.os.environ["TEST_DATABASE_URL"]):
         with orders.database(orders.DB) as db:

@@ -500,6 +500,18 @@ aside h2 {
   border-radius: 6px;
 }
 
-.panel label { display:block; margin-block:12px; }
-select { background:var(--surface); color:var(--ink); border:1px solid var(--line); border-radius:8px; padding:8px; }
-.panel p, .panel small { overflow-wrap:anywhere; }
+.panel label {
+  display: block;
+  margin-block: 12px;
+}
+select {
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px;
+}
+.panel p,
+.panel small {
+  overflow-wrap: anywhere;
+}
