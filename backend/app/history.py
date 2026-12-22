@@ -1,0 +1,73 @@
+"""Record transaction intent before broadcast. Only RPC evidence confirms a payment."""
+import time
+
+from fastapi import HTTPException
+from stellar_sdk import Address, Network, SorobanServer, TransactionEnvelope, scval
+
+RPC = "https://soroban-testnet.stellar.org"
+
+
+def invocation(xdr):
+    env = TransactionEnvelope.from_xdr(xdr, Network.TESTNET_NETWORK_PASSPHRASE)
+    op, = env.transaction.operations
+    call = op.host_function.invoke_contract
+    return (env.hash_hex(), Address.from_xdr_sc_address(call.contract_address).address,
+            call.function_name.sc_symbol.decode(), [scval.to_native(arg) for arg in call.args])
+
+
+def matches(order, action, receipt):
+    _, registry, method, args = receipt
+    prefix = [Address(order["buyer"]), bytes.fromhex(order["id"])]
+    if registry != order["registry"]:
+        return False
+    if action == "fund":
+        return method == "hire" and args == prefix + [
+            Address(order["owner"]), order["agent"], int(order["amount"])]
+    return (method == "settle" and action in ("release", "refund") and
+            args == prefix + [action == "refund"])
+
+
+def record(db, order, action, tx_hash, status="pending", ledger=None):
+    db.execute("""INSERT INTO order_transactions
+        (network,registry,order_id,action,tx_hash,ledger,confirmation,submitted_at)
+        VALUES ('testnet',?,?,?,?,?,?,?)
+        ON CONFLICT(network,registry,tx_hash) DO UPDATE
+        SET confirmation=excluded.confirmation, ledger=excluded.ledger
+        WHERE order_transactions.confirmation!='confirmed'
+          AND order_transactions.order_id=excluded.order_id
+          AND order_transactions.action=excluded.action""",
+        (order["registry"], order["id"], action, tx_hash, ledger, status, int(time.time())))
+
+
+def register(db, order, action, envelope):
+    try:
+        receipt = invocation(envelope)
+        if not matches(order, action, receipt):
+            raise ValueError
+    except Exception:
+        raise HTTPException(422, "Transaction does not match this order.") from None
+    record(db, order, action, receipt[0])
+    return {"hash": receipt[0]}
+
+
+def reconcile(db, order):
+    for row in db.execute("""SELECT * FROM order_transactions WHERE order_id=?
+        AND confirmation='pending'""", (order["id"],)).fetchall():
+        try:
+            with SorobanServer(RPC) as server:
+                result = server.get_transaction(row["tx_hash"])
+            if result.status.value == "NOT_FOUND":
+                if result.latest_ledger_close_time > row["submitted_at"] + 180:
+                    record(db, order, row["action"], row["tx_hash"], "failed")
+                continue
+            receipt = invocation(result.envelope_xdr)
+            if receipt[0] != row["tx_hash"] or not matches(order, row["action"], receipt):
+                continue
+            status = "confirmed" if result.status.value == "SUCCESS" else "failed"
+            record(db, order, row["action"], receipt[0], status, result.ledger)
+        except Exception:
+            # A failed RPC lookup must not enable another transfer.
+            continue
+    return [dict(row) for row in db.execute("""SELECT action,tx_hash,ledger,confirmation
+        FROM order_transactions WHERE order_id=? ORDER BY submitted_at DESC""",
+        (order["id"],)).fetchall()]

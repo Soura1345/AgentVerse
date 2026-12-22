@@ -88,19 +88,24 @@ with TemporaryDirectory() as folder, patch.object(orders, "DB", Path(folder) / "
     buyer, owner = (Keypair.random().public_key for _ in range(2))
     with patch.multiple(orders, REGISTRY="contract", PUBLISHER=owner), patch.object(orders, "ledger") as rpc:
         rpc.return_value = {"name": "CSV", "active": True, "price_stroops": 123}
-        secret = create(2, "123", "sample.csv", buyer).json()["secret"]
-        rpc.return_value = None
-        action(secret, "fund", 409)
-        action(secret, "run", 409)
-        nonce = action(secret, "status")["id"]
-        assert rpc.call_args.args[0] == scval.to_vec([scval.to_address(buyer), scval.to_bytes(bytes.fromhex(nonce))])
-        rpc.return_value = dict(owner=Address(owner), id=2, amount=1, status=0, refund_at=3600)
-        action(secret, "run", 409)
-        rpc.return_value["amount"] = 123
-        assert action(secret, "run")["status"] == "Ready"
-        action(secret, "release", 409)
-        rpc.return_value["status"] = 1
-        assert action(secret, "status")["status"] == "Released"
+        with patch.object(orders, "identity", return_value=buyer) as session:
+            nonce = create(2, "123", "sample.csv", owner).json()["id"]
+            path = "/api/orders/" + nonce
+            rpc.return_value = None
+            assert client.get(path).json()["buyer"] == buyer
+            assert client.post(path + "/run").json()["status"] == "Awaiting funding"
+            assert rpc.call_args.args[0] == scval.to_vec([scval.to_address(buyer), scval.to_bytes(bytes.fromhex(nonce))])
+            rpc.return_value = dict(owner=Address(owner), id=2, amount=1, status=0, refund_at=3600)
+            assert client.post(path + "/run").status_code == 409
+            rpc.return_value["amount"] = 123
+            assert client.post(path + "/run").json()["status"] == "Ready"
+            rpc.return_value["status"] = 1
+            assert TestClient(app).get(path).json()["status"] == "Released"
+            assert "mean 100" in client.get(path + "/result").text
+            session.return_value = owner
+            assert client.get(path).status_code == client.get(path+"/result").status_code == 404
+            assert client.post(path+"/run").status_code == 404
+            assert not client.get("/api/orders").json()["items"]
 print("PASS: shared orders, funding checks, execution, settlement, retry and refund")
 
 if orders.os.getenv("TEST_DATABASE_URL"):

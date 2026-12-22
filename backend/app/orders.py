@@ -4,10 +4,12 @@ import secrets
 import time
 from pathlib import Path
 
-from fastapi import APIRouter, File, Form, Header, HTTPException, UploadFile
+from fastapi import APIRouter, File, Form, Header, Request, Query, HTTPException, UploadFile
 from stellar_sdk import SorobanServer, StrKey, scval, xdr
 
-from app import document_agent
+from fastapi.responses import PlainTextResponse
+from pydantic import BaseModel, Field
+from app import document_agent, auth, history
 from app.csv_agent import analyze_csv
 from app.storage import check_upload, database, reserve
 
@@ -22,10 +24,10 @@ if (REGISTRY or PUBLISHER) and not (
     raise RuntimeError("Set REGISTRY_ID to a contract ID and AGENT_PUBLISHER to a public account address.")
 
 
-def ledger(key):
+def ledger(key, registry=None):
     try:
         with SorobanServer("https://soroban-testnet.stellar.org") as server:
-            entry = server.get_contract_data(REGISTRY, key)
+            entry = server.get_contract_data(registry or REGISTRY, key)
             if entry is None:
                 return None
             data = xdr.LedgerEntryData.from_xdr(entry.xdr)
@@ -69,14 +71,13 @@ def agents():
 
 
 @router.post("/orders")
-def create(agent: int = Form(), amount: str = Form(), buyer: str = Form(""),
+def create(request: Request, agent: int = Form(), amount: str = Form(),
            question: str = Form("", max_length=1000), file: UploadFile = File()):
     check_mode()
+    buyer = identity(request, True) if REGISTRY else ""
     item = listing(agent)
     if not item or not item["active"] or amount != item["amount"]:
         raise HTTPException(409, "Listing changed. Refresh the marketplace.")
-    if REGISTRY and not StrKey.is_valid_ed25519_public_key(buyer):
-        raise HTTPException(400, "Connect a Testnet wallet.")
     data = file.file.read(document_agent.LIMIT + 1)
     if len(data) > document_agent.LIMIT:
         raise HTTPException(413, "Choose a file up to 5 MiB.")
@@ -92,10 +93,27 @@ def create(agent: int = Form(), amount: str = Form(), buyer: str = Form(""),
     nonce = hashlib.sha256(secret.encode()).hexdigest()
     with database(DB) as db:
         db.execute("""INSERT INTO orders (id, registry, owner, buyer, agent, name, amount,
-                   filename, question, input, status, started, answer, error) VALUES (?,?,?,?,?,?,?,?,?,?,'Awaiting funding',0,'','')""",
+                   filename, question, input, verified_buyer, status, started, answer, error) VALUES (?,?,?,?,?,?,?,?,?,?,?,'Awaiting funding',0,'','')""",
                    (nonce, REGISTRY, PUBLISHER, buyer, agent, item["name"], amount,
-                    file.filename, question, data))
-    return {"secret": secret}
+                    file.filename, question, data, buyer or None))
+    return {"id": nonce} if REGISTRY else {"secret": secret}
+
+
+def identity(request, write=False):
+    if not REGISTRY:
+        raise HTTPException(404, "Testnet orders are disabled.")
+    if write:
+        with database(DB) as db:
+            return auth.authenticated(db, request)["account"]
+    return auth.session(request)["account"]
+
+
+def owned(db, nonce, account):
+    row = db.execute("""SELECT * FROM orders WHERE id=? AND network='testnet'
+        AND verified_buyer=? AND buyer=?""", (nonce, account, account)).fetchone()
+    if not row:
+        raise HTTPException(404, "Order unavailable.")
+    return dict(row)
 
 
 def load(db, secret):
@@ -104,16 +122,20 @@ def load(db, secret):
                      (nonce, REGISTRY, PUBLISHER)).fetchone()
     if not row:
         raise HTTPException(404, "Order unavailable.")
-    order = dict(row)
+    return sync(db, dict(row))
+
+
+def sync(db, order):
+    nonce = order["id"]
     order["refund_at"] = 0
-    if REGISTRY and order["status"] not in ("Released", "Refunded"):
+    if order["registry"] and order["status"] not in ("Released", "Refunded"):
         key = scval.to_vec([scval.to_address(order["buyer"]), scval.to_bytes(bytes.fromhex(nonce))])
-        escrow = ledger(key)
+        escrow = ledger(key, order["registry"])
         if escrow is None:
             if order["status"] != "Awaiting funding":
                 raise HTTPException(409, "Escrow unavailable. Check Testnet.")
         else:
-            if (escrow["owner"].address != PUBLISHER or escrow["id"] != order["agent"]
+            if (escrow["owner"].address != order["owner"] or escrow["id"] != order["agent"]
                     or str(escrow["amount"]) != order["amount"]):
                 raise HTTPException(409, "Escrow details differ from the order.")
             order["refund_at"] = escrow["refund_at"] if escrow["status"] == 0 else 0
@@ -127,26 +149,119 @@ def load(db, secret):
         db.execute("UPDATE orders SET status='Failed' WHERE id=? AND status='Running' AND started=?",
                    (nonce, order["started"]))
         order["status"] = "Failed"
+    order["transactions"] = history.reconcile(db, order) if order["registry"] else []
     return order
+
+
+class Claim(BaseModel):
+    secret: str = Field(min_length=1, max_length=256)
+
+
+@router.post("/orders/claim")
+def claim(body: Claim, request: Request):
+    buyer = identity(request, True)
+    nonce = auth.digest(body.secret)
+    with database(DB) as db:
+        row = db.execute("""SELECT * FROM orders WHERE id=? AND buyer=?
+            AND network='testnet' AND (verified_buyer IS NULL OR verified_buyer=?)""",
+            (nonce, buyer, buyer)).fetchone()
+        if not row:
+            raise HTTPException(404, "Order unavailable.")
+        order = dict(row)
+        if not order["verified_buyer"]:
+            # Force a contract lookup even for a previously terminal order.
+            original = order["status"]
+            if original in ("Released", "Refunded"):
+                order["status"] = "Funded"
+            checked = sync(db, order)
+            if original in ("Released", "Refunded") and checked["status"] != original:
+                raise HTTPException(409, "Cannot confirm the original settlement.")
+            db.execute("""UPDATE orders SET verified_buyer=? WHERE id=? AND buyer=?
+                          AND verified_buyer IS NULL""", (buyer, nonce, buyer))
+        return {"id": nonce}
+
+
+@router.get("/orders")
+def orders_page(request: Request, status: str = "", offset: int = Query(0, ge=0),
+                limit: int = Query(10, ge=1, le=50)):
+    buyer = identity(request)
+    with database(DB) as db:
+        rows = db.execute("""SELECT id,status,created_at FROM orders WHERE network='testnet'
+            AND verified_buyer=? AND buyer=? AND (?='' OR status=?)
+            ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?""",
+            (buyer, buyer, status, status, limit+1, offset)).fetchall()
+        return {"items": [dict(r) for r in rows[:limit]], "more": len(rows)>limit}
+
+
+@router.get("/orders/{nonce}")
+def detail(nonce: str, request: Request):
+    buyer = identity(request)
+    with database(DB) as db:
+        return public(sync(db, owned(db, nonce, buyer)))
+
+
+@router.get("/orders/{nonce}/result")
+def download(nonce: str, request: Request):
+    buyer = identity(request)
+    with database(DB) as db:
+        order = owned(db, nonce, buyer)
+        if not order["answer"]:
+            raise HTTPException(404, "No result.")
+        return PlainTextResponse(order["answer"], headers={
+            "Content-Disposition": 'attachment; filename="result.txt"', "Cache-Control": "no-store"})
+
+
+class Submission(BaseModel):
+    action: str
+    envelope: str = Field(max_length=65536)
+
+
+@router.post("/orders/{nonce}/transactions")
+def submission(nonce: str, body: Submission, request: Request):
+    buyer = identity(request, True)
+    with database(DB) as db:
+        order = sync(db, owned(db, nonce, buyer))
+        if any(tx["confirmation"] == "pending" for tx in order["transactions"]):
+            raise HTTPException(409, "A transaction is pending. Refresh before signing again.")
+        if body.action == "fund" and order["status"] != "Awaiting funding":
+            raise HTTPException(409, "Escrow already funded.")
+        return history.register(db, order, body.action, body.envelope)
+
+
+@router.post("/orders/{nonce}/run")
+def run(nonce: str, request: Request):
+    buyer = identity(request, True)
+    with database(DB) as db:
+        order = sync(db, owned(db, nonce, buyer))
+        if order["status"] in ("Funded", "Failed"):
+            execute_ready(db, order)
+        return public(sync(db, owned(db, nonce, buyer)))
+
+
+def execute_ready(db, order):
+    nonce, status = order["id"], order["status"]
+    if order["input"] is None:
+        raise HTTPException(409, "Upload expired. Request a refund when available.")
+    if order["agent"] == 3:
+        reserve(db, "documents", 86400, 25)
+    started = int(time.time())
+    claimed = db.execute("""UPDATE orders SET status='Running', started=?, error=''
+                            WHERE id=? AND status=?""", (started, nonce, status))
+    if claimed.rowcount:
+        execute(db, order, started)
 
 
 @router.post("/orders/{action}")
 def handle(action: str, authorization: str = Header()):
     check_mode()
     with database(DB) as db:
+        if REGISTRY:
+            raise HTTPException(401, "Sign in and claim this order with its original secret.")
         order = load(db, authorization.removeprefix("Bearer "))
         nonce = order["id"]
         status = order["status"]
         if action == "run" and status in ("Funded", "Failed"):
-            if order["input"] is None:
-                raise HTTPException(409, "Upload expired. Request a refund when available.")
-            if order["agent"] == 3:
-                reserve(db, "documents", 86400, 25)
-            started = int(time.time())
-            claimed = db.execute("""UPDATE orders SET status='Running', started=?, error=''
-                                    WHERE id=? AND status=?""", (started, nonce, status))
-            if claimed.rowcount:
-                execute(db, order, started)
+            execute_ready(db, order)
         elif not REGISTRY and (action, status) in {
             ("fund", "Awaiting funding"), ("release", "Ready"), ("refund", "Failed")
         }:
@@ -163,7 +278,7 @@ def handle(action: str, authorization: str = Header()):
 def public(order):
     return {key: order[key] for key in (
         "id", "registry", "owner", "buyer", "agent", "name", "amount", "filename",
-        "status", "answer", "error", "refund_at",
+        "status", "answer", "error", "refund_at", "transactions",
     )}
 
 

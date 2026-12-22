@@ -40,7 +40,9 @@ export async function initializeWalletKit() {
 export default function WalletControl({
   address,
   setAddress,
+  onIdentity,
 }: {
+  onIdentity: (value:string)=>void;
   address: string;
   setAddress: (value: string) => void;
 }) {
@@ -55,6 +57,8 @@ export default function WalletControl({
   const menu = useRef<HTMLDetailsElement>(null);
   const [session, setSession] = useState<Session | null>(null);
   const identity = session?.account === address ? session : null;
+
+  useEffect(() => onIdentity(identity?.account ?? ""), [identity, onIdentity]);
 
   async function authenticate() {
     setLoading(true);

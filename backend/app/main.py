@@ -47,7 +47,7 @@ async def session_guard(request: Request, call_next):
         if request.headers.get("origin") != "https://" + os.getenv("SEP10_WEB_AUTH_DOMAIN", ""):
             return JSONResponse({"detail": "Invalid request origin."}, status_code=403)
     response = await call_next(request)
-    if auth_path:
+    if auth_path or request.url.path.startswith(("/orders", "/api/orders")):
         response.headers["Cache-Control"] = "no-store"
     return response
 

@@ -53,6 +53,7 @@ function home() {
 }
 export default function Home() {
   const view = useSyncExternalStore(subscribe, route, home);
+  const [verified, setVerified] = useState("");
   const [owner, setOwner] = useState("");
   const saved = useSyncExternalStore(
     subscribeTheme,
@@ -150,7 +151,7 @@ export default function Home() {
                 );
               })}
             </div>
-            <WalletControl address={owner} setAddress={setOwner} />
+            <WalletControl onIdentity={setVerified} address={owner} setAddress={setOwner} />
           </div>
         </div>
       </header>
@@ -158,9 +159,9 @@ export default function Home() {
         {view === "creator" ? (
           <Creator key={owner} owner={owner} />
         ) : view === "workspace" ? (
-          <Dashboard key={owner} wallet={owner} />
+          <Dashboard key={verified} wallet={verified === owner ? verified : ""} />
         ) : selected ? (
-          <Hire key={selected.agent} listing={selected} wallet={owner} />
+          <Hire key={selected.agent} listing={selected} wallet={verified === owner ? verified : ""} />
         ) : (
           <>
             <div className="hero">

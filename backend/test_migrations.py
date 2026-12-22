@@ -62,8 +62,13 @@ def check_reads():
     for secret, registry, status, answer, amount in CASES:
         with patch.multiple(orders, REGISTRY=registry, PUBLISHER=OWNER if registry else ""), \
                 patch.object(orders, "ledger", return_value=dict(
-                    owner=Address(OWNER), id=2, amount=int(amount), status=0, refund_at=3600)):
-            response = client.post("/api/orders/status", headers={"Authorization": "Bearer " + secret})
+                    owner=Address(OWNER), id=2, amount=int(amount), status=int(status=="Released"), refund_at=3600)):
+            if registry:
+                with patch.object(orders, "identity", return_value=BUYER):
+                    assert client.post("/api/orders/claim", json={"secret":secret}).status_code == 200
+                    response = client.get("/api/orders/" + hashlib.sha256(secret.encode()).hexdigest())
+            else:
+                response = client.post("/api/orders/status", headers={"Authorization": "Bearer " + secret})
             assert response.status_code == 200, response.text
             row = response.json()
             assert row["id"] == hashlib.sha256(secret.encode()).hexdigest()
@@ -81,7 +86,6 @@ def verify(url=""):
         with orders.database(orders.DB) as db:
             seed(db, bool(url))
             before = snapshot(db)
-        check_reads()
         assert "002_metadata.sql" in migrate(**target)
         with orders.database(orders.DB) as db:
             after = snapshot(db)
@@ -93,9 +97,10 @@ def verify(url=""):
             if url:
                 assert db.execute("SELECT used FROM order_limits WHERE scope='legacy'").fetchone()["used"] == 4
         assert migrate(**target) == []
-        check_reads()
         with orders.database(orders.DB) as db:
             assert snapshot(db) == after
+        check_reads()
+        with orders.database(orders.DB) as db:
             db.execute("INSERT INTO orders (id, registry, amount) VALUES ('new', '', '1')")
             db.execute("UPDATE orders SET status='Funded' WHERE id='new'")
             row = db.execute("SELECT * FROM orders WHERE id='new'").fetchone()

@@ -52,6 +52,7 @@ export async function escrow(
   },
   action: "fund" | "release" | "refund",
   progress: (s: string) => void,
+  beforeSend?: (envelope:string)=>Promise<void>,
 ) {
   if (!registry || registry !== order.registry)
     throw Error("Registry configuration mismatch.");
@@ -78,13 +79,14 @@ export async function escrow(
           nonce,
           nativeToScVal(action === "refund"),
         );
-  return submit(order.buyer, operation, progress);
+  return submit(order.buyer, operation, progress, beforeSend);
 }
 
 async function submit(
   owner: string,
   operation: import("@stellar/stellar-sdk").xdr.Operation,
   progress: (s: string) => void,
+  beforeSend?: (envelope:string)=>Promise<void>,
 ) {
   const { rpc, Networks, TransactionBuilder, BASE_FEE } =
     await import("@stellar/stellar-sdk");
@@ -113,6 +115,7 @@ async function submit(
   const signedHash = envelope.hash();
   if (!prepared.hash().every((byte, i) => byte === signedHash[i]))
     throw Error("Wallet returned a different transaction.");
+  await beforeSend?.(prepared.toXDR());
   const result = await server.sendTransaction(envelope);
   if (!["PENDING", "DUPLICATE"].includes(result.status))
     throw Error("Submission rejected. Check your account and try again.");

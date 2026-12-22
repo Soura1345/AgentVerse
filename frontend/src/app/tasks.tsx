@@ -1,10 +1,11 @@
+import { currentSession } from "./auth-client";
 import { settleOnce, settled } from "./settlement";
 import { actionError } from "./wallet-check";
 import { useEffect, useState } from "react";
 import { ArrowRight, ShieldCheck, Upload, RefreshCw } from "lucide-react";
 import { registry, escrow } from "./registry";
 
-const api = process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") || "/api";
+const api = registry ? "/api" : process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") || "/api";
 export type Listing = {
   agent: number;
   name: string;
@@ -21,6 +22,7 @@ type Task = Omit<Listing, "active"> & {
   filename: string;
   error: string;
   refund_at: number;
+  transactions: {action:string; tx_hash:string; confirmation:string; ledger?:number}[];
 };
 export function price(amount: string) {
   const digits = amount.padStart(8, "0");
@@ -30,7 +32,12 @@ export function price(amount: string) {
     " XLM"
   );
 }
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+export async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  if (registry && init?.method === "POST") {
+    const session = await currentSession();
+    if (!session) throw Error("Sign in from the wallet menu.");
+    init.headers = { ...init.headers, "X-CSRF-Token": session.csrf };
+  }
   const unavailable = process.env.NEXT_PUBLIC_API_URL
     ? "Check the configured API address and connection."
     : "The marketplace API is unavailable. Please retry shortly.";
@@ -78,13 +85,13 @@ export function Hire({
       if ((body.get("file") as File).size > 4194304)
         throw Error("Choose a file up to 4 MiB.");
       body.set("agent", String(listing.agent));
-      body.set("buyer", registry ? wallet : "");
+
       body.set("amount", listing.amount);
       const { secret } = await request<{ secret: string }>("/orders", {
         method: "POST",
         body,
       });
-      localStorage.setItem(
+      if (!registry) localStorage.setItem(
         key(wallet),
         JSON.stringify([secret, ...historyFor(wallet)]),
       );
@@ -135,7 +142,7 @@ export function Hire({
           <p>
             Use non-confidential files. Run within 24 hours. Successful runs
             clear the upload. Older uploads are cleared on later submissions.
-            Keep this browser’s data to access results.
+            {registry ? "Sign in to access results across devices." : "Keep this browser’s data to access results."}
           </p>
           <button
             className="btn"
@@ -169,6 +176,8 @@ export function Hire({
   );
 }
 function call(secret: string, action: string) {
+  if (registry) return request<Task>("/orders/" + secret + (action === "status" ? "" : "/" + action),
+    action === "status" ? undefined : {method:"POST"});
   return request<Task>("/orders/" + action, {
     method: "POST",
     headers: { Authorization: "Bearer " + secret },
@@ -176,7 +185,7 @@ function call(secret: string, action: string) {
 }
 function TaskCard({ secret, wallet }: { secret: string; wallet: string }) {
   const [task, setTask] = useState<Task>();
-  const [transactions, setTransactions] = useState<string[]>([]);
+
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -188,12 +197,6 @@ function TaskCard({ secret, wallet }: { secret: string; wallet: string }) {
         if (active) {
           setTask((previous) => previous && settled(previous) ? previous : t);
           setMessage("");
-          const saved = localStorage.getItem("av-tx-" + t.id);
-          if (saved) {
-            setTransactions(saved.split(",").filter((v) =>
-              /^(fund|release|refund)-[a-f0-9]{64}$/.test(v),
-            ));
-          }
           setError("");
         }
       })
@@ -229,23 +232,20 @@ function TaskCard({ secret, wallet }: { secret: string; wallet: string }) {
               current.agent !== task.agent || current.registry !== task.registry)
             throw Error("Order details changed. Refresh before continuing.");
           setMessage("Preparing transaction…");
-          const confirmation = await escrow(current, action, (progress) => {
-            setMessage(progress);
-            const hash = progress.match(/[a-f0-9]{64}$/)?.[0];
-            if (!hash) return;
-            const history = [...transactions, action + "-" + hash];
-            setTransactions(history);
-            try {
-              localStorage.setItem("av-tx-" + task.id, history.join(","));
-            } catch {
-              // Continue polling the submitted transaction even if storage is full.
-            }
+          if (current.transactions.some(tx => tx.confirmation === "pending"))
+            throw Error("Waiting for the previous transaction. Refresh shortly.");
+          const confirmation = await escrow(current, action, setMessage, async (envelope) => {
+            await request("/orders/" + current.id + "/transactions", {
+              method:"POST", headers:{"Content-Type":"application/json"},
+              body:JSON.stringify({action,envelope}),
+            });
           });
           setMessage(confirmation);
           return confirmation;
         };
         if (action === "fund") {
-          await submit(task);
+          const latest = await call(secret, "status");
+          if (latest.status === "Awaiting funding") await submit(latest);
           result = await call(secret, "status");
         } else {
           setMessage("Checking escrow status…");
@@ -262,12 +262,19 @@ function TaskCard({ secret, wallet }: { secret: string; wallet: string }) {
       }
     } catch (e) {
       setMessage("");
+      setRefresh(n=>n+1);
       setError(actionError(e));
     } finally {
       setBusy(false);
     }
   }
   const status = task?.status;
+  const pending = task?.transactions.some(tx => tx.confirmation === "pending");
+  useEffect(() => {
+    if (!pending || busy) return;
+    const timer = setTimeout(() => setRefresh(n=>n+1), 5000);
+    return () => clearTimeout(timer);
+  }, [pending, busy, task]);
   return (
     <article className="panel">
       <div className="row">
@@ -290,11 +297,10 @@ function TaskCard({ secret, wallet }: { secret: string; wallet: string }) {
             </strong>
           </div>
           {registry && <small>Publisher · {task.owner}</small>}
-          {transactions.map((entry) => {
-            const [action, hash] = entry.split("-");
+          {task.transactions.map(({action,tx_hash:hash,confirmation,ledger}) => {
             return (
-              <p key={entry}>
-                Submitted {action} ·{" "}
+              <p key={hash}>
+                {confirmation} · {action} {ledger ? "· ledger " + ledger : ""} ·{" "}
                 <a href={"https://stellar.expert/explorer/testnet/tx/" + hash}
                    target="_blank" rel="noopener noreferrer">
                   {hash.slice(0, 12)}…{hash.slice(-8)} ↗
@@ -303,6 +309,7 @@ function TaskCard({ secret, wallet }: { secret: string; wallet: string }) {
             );
           })}
           {task.answer && <div className="paper answer">{task.answer}</div>}
+          {task.answer && registry && <a download href={"/api/orders/"+task.id+"/result"}>Download result</a>}
           {task.error && <p>{task.error}</p>}
           {task.refund_at > 0 && (
             <p>
@@ -315,7 +322,7 @@ function TaskCard({ secret, wallet }: { secret: string; wallet: string }) {
             {status === "Awaiting funding" && (
               <button
                 className="btn"
-                disabled={busy}
+                disabled={busy || pending}
                 onClick={() => act("fund")}
               >
                 <ShieldCheck />
@@ -325,7 +332,7 @@ function TaskCard({ secret, wallet }: { secret: string; wallet: string }) {
             {(status === "Funded" || status === "Failed") && (
               <button
                 className="btn"
-                disabled={busy}
+                disabled={busy || pending}
                 onClick={() => act("run")}
               >
                 {status === "Failed" ? "Retry" : "Run agent"}
@@ -334,7 +341,7 @@ function TaskCard({ secret, wallet }: { secret: string; wallet: string }) {
             {status === "Ready" && (
               <button
                 className="btn"
-                disabled={busy}
+                disabled={busy || pending}
                 onClick={() => act("release")}
               >
                 Release {price(task.amount)}
@@ -343,7 +350,7 @@ function TaskCard({ secret, wallet }: { secret: string; wallet: string }) {
             {(registry ? task.refund_at > 0 : status === "Failed") && (
               <button
                 className="secondary"
-                disabled={busy || (!!registry && !unlocked)}
+                disabled={busy || pending || (!!registry && !unlocked)}
                 onClick={() => act("refund")}
               >
                 Request refund
@@ -358,18 +365,58 @@ function TaskCard({ secret, wallet }: { secret: string; wallet: string }) {
   );
 }
 export function Dashboard({ wallet }: { wallet: string }) {
-  const [keys] = useState(() => historyFor(wallet));
+  const [keys, setKeys] = useState<string[]>(() => registry ? [] : historyFor(wallet));
+  const [offset, setOffset] = useState(0);
+  const [filter, setFilter] = useState("");
+  const [more, setMore] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (!registry || !wallet) return;
+    let active = true;
+    async function loadPage() {
+      const session = await currentSession();
+      if (session?.account !== wallet) throw Error("Sign in from the wallet menu to view tasks.");
+      let failed = false;
+      for (const secret of historyFor(wallet)) {
+        try {
+          await request("/orders/claim", { method:"POST", headers:{"Content-Type":"application/json"},
+            body:JSON.stringify({secret}) });
+          localStorage.setItem(key(wallet), JSON.stringify(historyFor(wallet).filter(s=>s!==secret)));
+        } catch { failed = true; }
+      }
+      const page = await request<{items:{id:string}[];more:boolean}>(
+        "/orders?offset="+offset+"&status="+encodeURIComponent(filter));
+      if (active) {
+        setKeys(page.items.map(row=>row.id));
+        setMore(page.more);
+        setError(failed ? "Some old tasks could not be verified. Their original keys were kept. Refresh to retry." : "");
+      }
+    }
+    loadPage().catch(e=>{if(active){ setKeys([]); setError(actionError(e)); }});
+    return () => {active=false;};
+  },[wallet,offset,filter,refresh]);
   return (
     <section className="tasks">
       <small>
         {registry ? "Stellar Testnet" : "Demo · simulated XLM payments"}
       </small>
       <h1>Task dashboard</h1>
+      {registry && wallet && <div className="row">
+        <select aria-label="Task status" value={filter} onChange={e=>{setOffset(0);setFilter(e.target.value);}}>
+          <option value="">All tasks</option>
+          {["Awaiting funding","Funded","Running","Ready","Failed","Released","Refunded"].map(s=><option key={s}>{s}</option>)}
+        </select>
+        <button onClick={()=>setRefresh(n=>n+1)}>Refresh tasks</button>
+        <button disabled={!offset} onClick={()=>setOffset(offset-10)}>Previous</button>
+        <button disabled={!more} onClick={()=>setOffset(offset+10)}>Next</button>
+      </div>}
+      {error && <p role="alert">{error}</p>}
       {registry && !wallet ? (
-        <p>Connect your buyer wallet to see tasks saved in this browser.</p>
+        <p>Connect and sign in with the buyer wallet to restore your tasks.</p>
       ) : keys.length ? (
         keys.map((secret) => (
-          <TaskCard key={secret} wallet={wallet} secret={secret} />
+          <TaskCard key={secret+refresh} wallet={wallet} secret={secret} />
         ))
       ) : (
         <p>Hire an agent to create your first task.</p>
