@@ -1,12 +1,12 @@
 """At-least-once execution with leased jobs and fenced result writes."""
 
-import logging
+import logging, json
 import secrets
 import time
 
 from fastapi import HTTPException
 
-from app import document_agent, orders, uploads
+from app import csv_agent, reports, orders, uploads
 from app.storage import database, reserve, transaction
 
 LEASE = 300
@@ -54,7 +54,9 @@ def claim(db):
 
 def active_order(job):
     with database(orders.DB) as db:
-        row = db.execute("SELECT * FROM orders WHERE id=?", (job["order_id"],)).fetchone()
+        row = db.execute(
+            "SELECT * FROM orders WHERE id=?", (job["order_id"],)
+        ).fetchone()
         order = orders.sync(db, dict(row))
         if (
             order["status"] != "Running"
@@ -63,25 +65,43 @@ def active_order(job):
             or order["expired"]
             or (order["registry_version"] == 2 and time.time() >= order["deadline"])
         ):
-            raise HTTPException(409, "Escrow closed or input expired. Check refund eligibility.")
+            raise HTTPException(
+                409, "Escrow closed or input expired. Check refund eligibility."
+            )
         return order
 
 
-def finish(job, answer="", error=""):
+def finish(job, answer="", error="", structured=None):
     state = "Failed" if error else "Ready"
     with database(orders.DB) as db, transaction(db):
         if not db.execute(
             """UPDATE worker_jobs SET state=?,lease_token=NULL
                 WHERE order_id=? AND attempt=? AND lease_token=? AND lease_until>?""",
-            (state, job["order_id"], job["attempt"], job["lease_token"], int(time.time())),
+            (
+                state,
+                job["order_id"],
+                job["attempt"],
+                job["lease_token"],
+                int(time.time()),
+            ),
         ).rowcount:
             return
         db.execute(
-            """UPDATE orders SET status=?,execution=?,answer=?,error=?,
+            """UPDATE orders SET status=?,execution=?,answer=?,error=?,structured=?,
             input=CASE WHEN ?='Ready' THEN NULL ELSE input END,
             question=CASE WHEN ?='Ready' THEN '' ELSE question END
             WHERE id=? AND attempt=? AND status='Running' AND payment='Funded'""",
-            (state, state, answer, error, state, state, job["order_id"], job["attempt"]),
+            (
+                state,
+                state,
+                answer,
+                error,
+                json.dumps(structured) if structured else None,
+                state,
+                state,
+                job["order_id"],
+                job["attempt"],
+            ),
         )
 
 
@@ -93,25 +113,39 @@ def work_once():
     try:
         if job["claims"] > 3:
             raise HTTPException(
-                409, "Worker interrupted repeatedly. Retry or request an eligible refund."
+                409,
+                "Worker interrupted repeatedly. Retry or request an eligible refund.",
             )
         order = active_order(job)
         if order["execution_version"] != 1:
-            raise HTTPException(409, "Execution version unavailable. Contact the operator.")
+            raise HTTPException(
+                409, "Execution version unavailable. Contact the operator."
+            )
+        structured = None
         if order["template"] == "pdf":
             with database(orders.DB) as db:
                 reserve(db, "documents", 86400, 25)
                 if order["buyer"]:
                     reserve(db, "model:" + order["buyer"], 86400, 8)
-            answer = document_agent.workflow.invoke(
-                {"pdf": order["input"], "question": order["question"]}
-            )["answer"]
+            parts = []
+            offset = 0
+            for p in json.loads(order["parameters"]).get(
+                "parts", [{"size": len(order["input"])}]
+            ):
+                parts.append(
+                    uploads.parse(order["input"][offset : offset + p["size"]], "pdf")
+                )
+                offset += p["size"]
+            answer = reports.answer(parts, order["question"])
+            if not order["registry"] and len(parts) == 1:
+                answer = answer.replace("[D1 p.", "[p.")
         elif order["template"] == "csv":
-            answer = uploads.parse(order["input"], "csv")
+            structured = uploads.parse(order["input"], "csv")
+            answer = csv_agent.ask(structured, order["question"])
         else:
             raise HTTPException(409, "Unknown execution template.")
         active_order(job)
-        finish(job, answer)
+        finish(job, answer, structured=structured)
     except HTTPException as exc:
         finish(job, error=exc.detail)
     except Exception:

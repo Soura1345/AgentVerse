@@ -19,14 +19,16 @@ from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 from stellar_sdk import SorobanServer, StrKey, scval, xdr
 
-from app import auth, catalog, history, jobs, uploads
+from app import csv_agent, reports, auth, catalog, history, jobs, uploads
 from app.storage import check_upload, database, reserve
 
 router = APIRouter()
 DB = Path(__file__).resolve().parents[1] / "orders.sqlite"
 REGISTRY = os.getenv("REGISTRY_ID", "")
 ESCROW_V2 = os.getenv("ESCROW_V2_ID", "")
-if ESCROW_V2 and (not REGISTRY or not StrKey.is_valid_contract(ESCROW_V2) or ESCROW_V2 == REGISTRY):
+if ESCROW_V2 and (
+    not REGISTRY or not StrKey.is_valid_contract(ESCROW_V2) or ESCROW_V2 == REGISTRY
+):
     raise RuntimeError("Configure a separate Testnet v2 contract and listing registry.")
 PUBLISHER = os.getenv("AGENT_PUBLISHER", "")
 if (REGISTRY or PUBLISHER) and not (
@@ -46,7 +48,9 @@ def ledger(key, registry=None):
             data = xdr.LedgerEntryData.from_xdr(entry.xdr)
             return scval.to_native(data.contract_data.val)
     except Exception:
-        raise HTTPException(503, "Cannot verify Testnet state. Refresh before retrying.") from None
+        raise HTTPException(
+            503, "Cannot verify Testnet state. Refresh before retrying."
+        ) from None
 
 
 def check_mode():
@@ -60,7 +64,9 @@ def check_mode():
 def ready():
     check_mode()
     with database(DB) as db:
-        db.execute("SELECT verified_buyer, execution, listing_registry FROM orders LIMIT 1")
+        db.execute(
+            "SELECT verified_buyer, execution, listing_registry FROM orders LIMIT 1"
+        )
     return {
         "status": "ready",
         "payments": "testnet" if REGISTRY else "demo",
@@ -87,6 +93,7 @@ def create(
     revision: int = Form(1),
     question: str = Form("", max_length=1000),
     file: UploadFile = File(),
+    extra: list[UploadFile] = File(default=[]),
 ):
     check_mode()
     if file.size and file.size > uploads.LIMIT:
@@ -98,7 +105,30 @@ def create(
         uploads.budget(db, request, buyer)
         item = catalog.quote(db, publisher, agent, amount, revision)
         check_upload(db, file.size or 0)
-    data, _ = catalog.validate(file, item["template"], item["max_items"])
+    if extra and (item["template"] != "pdf" or len(extra) > 2):
+        raise HTTPException(422, "Up to three PDFs.")
+    data = b""
+    parts = []
+    chars = scans = 0
+    for upload in [file, *extra]:
+        chunk, result = catalog.validate(upload, item["template"], item["max_items"])
+        data += chunk
+        if len(data) > uploads.LIMIT:
+            raise HTTPException(413, "Combined limit is 4 MiB.")
+        count = 0
+        if item["template"] == "pdf":
+            count = len(result["pages"])
+            scans += result["scans"]
+            chars += sum(map(len, result["pages"]))
+        elif item["template"] == "csv":
+            csv_agent.ask(result, question)
+        parts.append(dict(hash=reports.digest(chunk), size=len(chunk), count=count))
+        if (
+            scans > 3
+            or chars > 50000
+            or sum(p["count"] for p in parts) > item["max_items"]
+        ):
+            raise HTTPException(413, "Combined page, OCR or character limit exceeded.")
     if item["template"] == "pdf" and not os.getenv("GEMINI_API_KEY"):
         raise HTTPException(503, "Configure Gemini before hiring Document AI.")
     now = int(time.time())
@@ -128,7 +158,7 @@ def create(
                 now + 2592000,
                 item["template"],
                 revision,
-                json.dumps({"max_items": item["max_items"]}),
+                json.dumps({"max_items": item["max_items"], "parts": parts}),
                 catalog.TEMPLATES[item["template"]][1],
             ),
         )
@@ -158,7 +188,8 @@ def owned(db, nonce, account):
 def load(db, secret):
     nonce = hashlib.sha256(secret.encode()).hexdigest()
     row = db.execute(
-        "SELECT * FROM orders WHERE id=? AND registry=? AND owner=?", (nonce, REGISTRY, PUBLISHER)
+        "SELECT * FROM orders WHERE id=? AND registry=? AND owner=?",
+        (nonce, REGISTRY, PUBLISHER),
     ).fetchone()
     if not row:
         raise HTTPException(404, "Order unavailable.")
@@ -170,7 +201,9 @@ def sync(db, order):
     order["refund_at"] = 0
     order["deadline"] = order["deadline"] or 0
     if order["registry"] and order["status"] not in ("Released", "Refunded"):
-        key = scval.to_vec([scval.to_address(order["buyer"]), scval.to_bytes(bytes.fromhex(nonce))])
+        key = scval.to_vec(
+            [scval.to_address(order["buyer"]), scval.to_bytes(bytes.fromhex(nonce))]
+        )
         escrow = ledger(key, order["registry"])
         if escrow is None:
             if order["status"] != "Awaiting funding":
@@ -196,7 +229,13 @@ def sync(db, order):
                 order["deadline"] = escrow["deadline"]
             else:
                 order["refund_at"] = escrow["refund_at"] if state == 0 else 0
-            payment = {0: "Funded", 1: "Released", 2: "Refunded", 3: "Delivered", 4: "Disputed"}[state]
+            payment = {
+                0: "Funded",
+                1: "Released",
+                2: "Refunded",
+                3: "Delivered",
+                4: "Disputed",
+            }[state]
             if payment != order["payment"] or order["status"] == "Awaiting funding":
                 if state in (1, 2):
                     order["status"] = payment
@@ -260,7 +299,10 @@ def claim(body: Claim, request: Request):
 
 @router.get("/orders")
 def orders_page(
-    request: Request, status: str = "", offset: int = Query(0, ge=0), limit: int = Query(10, ge=1, le=50)
+    request: Request,
+    status: str = "",
+    offset: int = Query(0, ge=0),
+    limit: int = Query(10, ge=1, le=50),
 ):
     buyer = identity(request)
     with database(DB) as db:
@@ -333,7 +375,9 @@ def import_receipt(nonce: str, body: Receipt, request: Request):
             raise HTTPException(409, "Transaction outside the current RPC history.")
         try:
             invocation = history.invocation(result.envelope_xdr)
-            if invocation[0] != body.tx_hash or not history.matches(order, body.action, invocation):
+            if invocation[0] != body.tx_hash or not history.matches(
+                order, body.action, invocation
+            ):
                 raise ValueError
         except Exception:
             raise HTTPException(422, "Mismatched transaction.") from None
@@ -348,7 +392,13 @@ def funding_check(db, order):
         raise HTTPException(409, "Upload expired or payment already processed.")
     if order["listing_registry"] != REGISTRY:
         raise HTTPException(409, "Listing registry changed. Create a new order.")
-    catalog.quote(db, order["owner"], order["agent"], order["amount"], order["listing_version"] or 1)
+    catalog.quote(
+        db,
+        order["owner"],
+        order["agent"],
+        order["amount"],
+        order["listing_version"] or 1,
+    )
 
 
 @router.post("/orders/{nonce}/quote")
@@ -371,7 +421,9 @@ def submission(nonce: str, body: Submission, request: Request):
     with database(DB) as db:
         order = sync(db, owned(db, nonce, buyer))
         if any(tx["confirmation"] == "pending" for tx in order["transactions"]):
-            raise HTTPException(409, "A transaction is pending. Refresh before signing again.")
+            raise HTTPException(
+                409, "A transaction is pending. Refresh before signing again."
+            )
         if body.action == "fund":
             funding_check(db, order)
         if order["payment"] in ("Released", "Refunded"):
@@ -397,10 +449,16 @@ def handle(action: str, request: Request, authorization: str = Header()):
     check_mode()
     if REGISTRY:
         # Optional transition route still requires a verified session and CSRF.
-        if action == "status" and time.time() < int(os.getenv("LEGACY_STATUS_UNTIL", "0")):
-            nonce = claim(Claim(secret=authorization.removeprefix("Bearer ")), request)["id"]
+        if action == "status" and time.time() < int(
+            os.getenv("LEGACY_STATUS_UNTIL", "0")
+        ):
+            nonce = claim(Claim(secret=authorization.removeprefix("Bearer ")), request)[
+                "id"
+            ]
             return detail(nonce, request)
-        raise HTTPException(401, "Sign in and claim this order with its original secret.")
+        raise HTTPException(
+            401, "Sign in and claim this order with its original secret."
+        )
     with database(DB) as db:
         order = load(db, authorization.removeprefix("Bearer "))
         nonce = order["id"]
@@ -414,7 +472,9 @@ def handle(action: str, request: Request, authorization: str = Header()):
         }:
             if action == "fund" and order["expired"]:
                 raise HTTPException(409, "Upload expired.")
-            target = {"fund": "Funded", "release": "Released", "refund": "Refunded"}[action]
+            target = {"fund": "Funded", "release": "Released", "refund": "Refunded"}[
+                action
+            ]
             db.execute(
                 """UPDATE orders SET status=?, payment=?, input=CASE WHEN ?='Funded' THEN input ELSE NULL END
                           WHERE id=? AND status=?""",
@@ -429,6 +489,16 @@ def handle(action: str, request: Request, authorization: str = Header()):
 
 def public(order):
     return {
+        "structured": json.loads(order["structured"])
+        if order["answer"] and order["structured"]
+        else None,
+        "pages": [
+            p["count"] for p in json.loads(order["parameters"] or "{}").get("parts", [])
+        ]
+        if order["answer"]
+        else [],
+        "template": order["template"],
+    } | {
         key: order[key]
         for key in (
             "id",

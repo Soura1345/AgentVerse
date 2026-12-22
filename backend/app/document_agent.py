@@ -1,6 +1,6 @@
 """Local AgentVerse demo. Place in backend/app/document_agent.py."""
 
-import logging
+import logging, re
 import os
 from pathlib import Path
 from typing import TypedDict
@@ -84,13 +84,23 @@ def generate(job: Job):
                 ) from None
             if code in (401, 403, 404):
                 raise HTTPException(
-                    502, "Gemini access failed. Ask the operator to check credentials and model access."
+                    502,
+                    "Gemini access failed. Ask the operator to check credentials and model access.",
                 ) from None
             raise HTTPException(
                 502, "Gemini request failed. Check the document and try again."
             ) from None
         if not answer:
-            raise HTTPException(502, "Gemini returned no answer. Try a different question.")
+            raise HTTPException(
+                502, "Gemini returned no answer. Try a different question."
+            )
+        refs = re.findall(r"\[p\. (\d+)\]", answer)
+        if any(not 1 <= int(n) <= len(job["pages"]) for n in refs) or (
+            "[p." in re.sub(r"\[p\. \d+\]", "", answer)
+        ):
+            raise HTTPException(502, "Invalid page citation. Retry this task.")
+        if not refs and not answer.startswith("Not found in the document"):
+            raise HTTPException(502, "Missing page references. Retry this task.")
         return {"answer": answer}
 
 

@@ -29,13 +29,20 @@ class Draft(BaseModel):
     max_items: int = Field(ge=1, le=10000)
 
     def checked(self):
-        if len(self.name.encode()) > 64 or (self.template == "pdf" and self.max_items > 25):
+        if len(self.name.encode()) > 64 or (
+            self.template == "pdf" and self.max_items > 25
+        ):
             raise HTTPException(422, "Limit names to 64 bytes and PDFs to 25 pages.")
         return self
 
 
 def scope(owner, agent):
-    return ("testnet" if orders.REGISTRY else "simulated", orders.REGISTRY, owner, agent)
+    return (
+        "testnet" if orders.REGISTRY else "simulated",
+        orders.REGISTRY,
+        owner,
+        agent,
+    )
 
 
 KEY = "network=? AND registry=? AND publisher=? AND listing_id=?"
@@ -51,7 +58,9 @@ def save(db, owner, draft):
 
 
 def chain(owner, agent):
-    return orders.ledger(scval.to_vec([scval.to_address(owner), scval.to_uint32(agent)]))
+    return orders.ledger(
+        scval.to_vec([scval.to_address(owner), scval.to_uint32(agent)])
+    )
 
 
 def agrees(draft, value):
@@ -66,7 +75,9 @@ def agrees(draft, value):
 def index(db, owner, draft, approved=False):
     key = scope(owner, draft.agent)
     if orders.REGISTRY and not agrees(draft, chain(owner, draft.agent)):
-        raise HTTPException(409, "Confirm the exact listing on Testnet before indexing.")
+        raise HTTPException(
+            409, "Confirm the exact listing on Testnet before indexing."
+        )
     with transaction(db):
         # Serialize concurrent publishes for the same owner and listing.
         db.execute("UPDATE agents SET live_version=live_version WHERE " + KEY, key)
@@ -77,10 +88,14 @@ def index(db, owner, draft, approved=False):
         metadata = draft.model_dump_json()
         if row["live_version"]:
             prev = db.execute(
-                "SELECT metadata,moderation FROM agent_versions WHERE " + KEY + " AND revision=?",
+                "SELECT metadata,moderation FROM agent_versions WHERE "
+                + KEY
+                + " AND revision=?",
                 (*key, revision - 1),
             ).fetchone()
-            if prev["metadata"] == metadata and (not approved or prev["moderation"] == "approved"):
+            if prev["metadata"] == metadata and (
+                not approved or prev["moderation"] == "approved"
+            ):
                 db.execute(
                     "UPDATE agents SET discoverable=? WHERE " + KEY,
                     (
@@ -95,7 +110,8 @@ def index(db, owner, draft, approved=False):
                 return prev["moderation"]
         moderation = "approved" if approved else "pending"
         db.execute(
-            "INSERT INTO agent_versions VALUES (?,?,?,?,?,?,?)", (*key, revision, metadata, moderation)
+            "INSERT INTO agent_versions VALUES (?,?,?,?,?,?,?)",
+            (*key, revision, metadata, moderation),
         )
         visible = int(approved and draft.active and draft.visibility == "public")
         if not db.execute(
@@ -132,10 +148,14 @@ def seed(db):
         ),
     ):
         owner = orders.PUBLISHER
-        if db.execute("SELECT 1 FROM agents WHERE " + KEY, scope(owner, agent)).fetchone():
+        if db.execute(
+            "SELECT 1 FROM agents WHERE " + KEY, scope(owner, agent)
+        ).fetchone():
             continue
         value = (
-            chain(owner, agent) if orders.REGISTRY else dict(name=name, price_stroops=price, active=True)
+            chain(owner, agent)
+            if orders.REGISTRY
+            else dict(name=name, price_stroops=price, active=True)
         )
         if not value:
             continue
@@ -190,7 +210,7 @@ def quote(db, owner, agent, amount, revision):
 
 def validate(file, template, limit):
     data, result = uploads.validate(file, template)
-    count = len(result["pages"]) if template == "pdf" else int(result.split()[0])
+    count = len(result["pages"]) if template == "pdf" else result["rows"]
     if count > limit:
         raise HTTPException(422, f"This listing accepts at most {limit} pages or rows.")
     return data, result
@@ -226,7 +246,9 @@ def preview(
     with database(orders.DB) as db:
         uploads.budget(db, request, owner)
     _, result = validate(file, template, max_items)
-    return {"preview": (result["pages"][0] if template == "pdf" else result)[:1000]}
+    return {
+        "preview": (result["pages"][0] if template == "pdf" else result["text"])[:1000]
+    }
 
 
 @router.post("/publish")
@@ -235,6 +257,9 @@ def publish(draft: Draft, request: Request):
     with database(orders.DB) as db:
         return {
             "moderation": index(
-                db, owner, draft.checked(), owner in os.getenv("APPROVED_CREATORS", "").split(",")
+                db,
+                owner,
+                draft.checked(),
+                owner in os.getenv("APPROVED_CREATORS", "").split(","),
             )
         }

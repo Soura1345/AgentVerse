@@ -6,7 +6,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app import dashboard, document_agent, auth, catalog, jobs, orders
+from app import reports, dashboard, document_agent, auth, catalog, jobs, orders
 from app.uploads import BodyLimit
 
 
@@ -56,16 +56,25 @@ async def session_guard(request: Request, call_next):
             os.getenv("VERCEL") and request.headers.get("x-forwarded-proto") == "https"
         ):
             return JSONResponse({"detail": "HTTPS required."}, status_code=403)
-    if request.method not in {"HEAD", "GET", "OPTIONS"} and auth.COOKIE in request.cookies:
-        if request.headers.get("origin") != "https://" + os.getenv("SEP10_WEB_AUTH_DOMAIN", ""):
+    if (
+        request.method not in {"HEAD", "GET", "OPTIONS"}
+        and auth.COOKIE in request.cookies
+    ):
+        if request.headers.get("origin") != "https://" + os.getenv(
+            "SEP10_WEB_AUTH_DOMAIN", ""
+        ):
             return JSONResponse({"detail": "Invalid request origin."}, status_code=403)
     response = await call_next(request)
-    if auth_path or request.url.path.startswith(("/orders", "/api/orders", "/studio", "/api/studio")):
+    if auth_path or request.url.path.startswith(
+        ("/orders", "/api/orders", "/studio", "/api/studio")
+    ):
         response.headers["Cache-Control"] = "no-store"
     return response
 
 
 app.get("/.well-known/stellar.toml", include_in_schema=False)(auth.metadata)
+app.include_router(reports.router)
+app.include_router(reports.router, prefix="/api", include_in_schema=False)
 app.include_router(dashboard.router)
 app.include_router(dashboard.router, prefix="/api", include_in_schema=False)
 app.include_router(catalog.router)
@@ -75,13 +84,22 @@ app.include_router(auth.router, prefix="/api", include_in_schema=False)
 app.include_router(orders.router)
 # Vercel forwards /api intact, while the local Next.js proxy strips it.
 app.include_router(orders.router, prefix="/api", include_in_schema=False)
-if not orders.REGISTRY and not os.getenv("VERCEL") and os.getenv("APP_ENV") != "production":
+if (
+    not orders.REGISTRY
+    and not os.getenv("VERCEL")
+    and os.getenv("APP_ENV") != "production"
+):
     app.include_router(document_agent.router)
 
 
 @app.get("/")
 def home():
-    return {"project": "AgentVerse", "status": "Running", "blockchain": "Stellar", "network": "Testnet"}
+    return {
+        "project": "AgentVerse",
+        "status": "Running",
+        "blockchain": "Stellar",
+        "network": "Testnet",
+    }
 
 
 @app.get("/health")

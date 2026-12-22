@@ -1,3 +1,4 @@
+import { ReportTools, type Stats } from "./report-tools";
 import { currentSession } from "./auth-client";
 import {
   settleOnce,
@@ -34,6 +35,8 @@ type Task = Omit<Listing, "active"> & {
   id: string;
   status: string;
   answer: string;
+  pages?: number[];
+  structured?: Stats;
   filename: string;
   error: string;
   refund_at: number;
@@ -114,6 +117,7 @@ export function Hire({
     setError("");
     try {
       const body = new FormData(form);
+      if (!(body.get("extra") as File | null)?.name) body.delete("extra");
       if ((body.get("file") as File).size > 4194304)
         throw Error("Choose a file up to 4 MiB.");
       body.set("agent", String(listing.agent));
@@ -150,12 +154,12 @@ export function Hire({
           }}
         >
           <label>
-            <Upload /> Choose a {pdf ? "text PDF" : "CSV file"}
+            <Upload /> Choose a {pdf ? "PDF" : "CSV file or XLSX"}
             <input
               required
               type="file"
               name="file"
-              accept={pdf ? ".pdf,application/pdf" : ".csv,text/csv"}
+              accept={pdf ? ".pdf,application/pdf" : ".csv,.xlsx,text/csv"}
             />
           </label>
           <p>
@@ -164,13 +168,23 @@ export function Hire({
               ? "25 pages and 50,000 characters. Gemini receives extracted text and your question."
               : "UTF-8 with unique headers, up to 50 columns and 10,000 rows."}
           </p>
-          {pdf && (
+          {pdf && registry && (
+            <label>
+              Additional PDFs (up to two, 4 MiB combined)
+              <input type="file" multiple name="extra" accept=".pdf" />
+            </label>
+          )}
+          {(pdf || listing.template === "csv") && (
             <label>
               Question (optional)
               <textarea
                 name="question"
                 maxLength={1000}
-                placeholder="Leave blank for a summary"
+                placeholder={
+                  pdf
+                    ? "Leave blank for a summary"
+                    : "Mean of Units, missing in City, min, max, trend or distinct"
+                }
               />
             </label>
           )}
@@ -437,7 +451,7 @@ function TaskCard({ secret, wallet }: { secret: string; wallet: string }) {
               );
             },
           )}
-          {task.answer && <div className="paper answer">{task.answer}</div>}
+          {task.answer && <ReportTools key={task.id} task={task} />}
           {task.answer && registry && (
             <button
               onClick={() =>

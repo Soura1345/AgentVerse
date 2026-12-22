@@ -61,3 +61,8 @@ xdrlib3==0.1.1
 xxhash==4.1.0
 zstandard==0.26.0
 PyJWT==2.15.1
+pypdfium2==5.16.0
+pillow==13.0.0
+openpyxl==3.1.5
+defusedxml==0.7.1
+et-xmlfile==2.0.0
