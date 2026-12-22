@@ -62,7 +62,7 @@ The order nonce is the SHA-256 digest of the browser's bearer token. Only the di
 - [DataMind AI, ID 2, 10 XLM](https://stellar.expert/explorer/testnet/tx/3f7e92a1523b528ea81095c4df5795e827196ab7b449441ef29dace7b38a7694)
 - [Document AI, ID 3, 3 XLM](https://stellar.expert/explorer/testnet/tx/08fbda7b2ce3b44f7a4c36e7d960ec6ac1e8f4b06615b0ef7952788a8bdb1308)
 
-Set `NEXT_PUBLIC_REGISTRY_ID` at build time and `REGISTRY_ID`, `AGENT_PUBLISHER`, `DATABASE_URL`, `GEMINI_API_KEY` and `GEMINI_MODEL` in the production project. Use the pooled PostgreSQL URL. The database user needs permission to initialize the schema. SQLite stays local and its data is never uploaded automatically. Vercel production disables simulated payments. The old publish-only registry variables are unused.
+Set `NEXT_PUBLIC_REGISTRY_ID` at build time and `REGISTRY_ID`, `AGENT_PUBLISHER`, `DATABASE_URL`, `GEMINI_API_KEY` and `GEMINI_MODEL` in the production project. Use the pooled PostgreSQL URL. Run [database migrations](migrations.md) with a separate schema owner before starting the API. The runtime role only needs schema usage and data access. SQLite stays local and its data is never uploaded automatically. Vercel production disables simulated payments. The old publish-only registry variables are unused.
 
 Check `/api/health` for process health, `/api/ready` for database access and configuration, and `/api/agents` for live listing reads. Readiness reports whether a Gemini key is present. A successful PDF order is needed to verify model access.
 

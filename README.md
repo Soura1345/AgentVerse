@@ -28,6 +28,7 @@ cd backend
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
 .venv/bin/python test_document.py
+.venv/bin/python migrate.py --sqlite orders.sqlite
 ```
 
 **Windows PowerShell**
@@ -37,7 +38,10 @@ cd backend
 py -3.13 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe test_document.py
+.\.venv\Scripts\python.exe migrate.py --sqlite orders.sqlite
 ```
+
+The migration command prepares local SQLite. For PostgreSQL, follow the [backup and migration guide](docs/migrations.md) before starting the API.
 
 The test uses a mocked Gemini response. It checks PDF extraction, question answering, summaries, invalid uploads and the file size limit. You can run it without a key.
 

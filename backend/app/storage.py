@@ -8,11 +8,6 @@ import psycopg
 from fastapi import HTTPException
 from psycopg.rows import dict_row
 
-SCHEMA = """CREATE TABLE IF NOT EXISTS orders (
-    id TEXT PRIMARY KEY, registry TEXT, owner TEXT, buyer TEXT, agent BIGINT,
-    name TEXT, amount TEXT, filename TEXT, question TEXT, input BYTEA,
-    status TEXT, started BIGINT, answer TEXT, error TEXT)"""
-
 
 class PostgresOrders:
     def __init__(self, connection):
@@ -30,14 +25,6 @@ def database(path):
         if url:
             with psycopg.connect(url, autocommit=True, row_factory=dict_row,
                                  connect_timeout=5, prepare_threshold=None) as conn:
-                if not conn.execute("SELECT to_regclass('order_limits') AS existing").fetchone()["existing"]:
-                    with conn.transaction():
-                        conn.execute("SELECT pg_advisory_xact_lock(12008352)")
-                        conn.execute(SCHEMA)
-                        conn.execute("""CREATE TABLE IF NOT EXISTS order_limits (
-                            scope TEXT PRIMARY KEY, bucket BIGINT, used BIGINT)""")
-                        conn.execute("""ALTER TABLE orders ADD COLUMN IF NOT EXISTS
-                            created_at TIMESTAMPTZ DEFAULT now()""")
                 yield PostgresOrders(conn)
         elif os.getenv("VERCEL") or os.getenv("APP_ENV") == "production":
             raise HTTPException(503, "Order storage is not configured.")
@@ -45,12 +32,12 @@ def database(path):
             db = sqlite3.connect(path, isolation_level=None)
             try:
                 db.row_factory = sqlite3.Row
-                db.execute(SCHEMA)
                 yield db
             finally:
                 db.close()
     except (psycopg.Error, sqlite3.Error) as exc:
         raise HTTPException(503, "Order storage unavailable. Please retry later.") from exc
+
 
 def reserve(db, scope, seconds, limit, units=1):
     """Atomic fixed-window budget across all serverless instances."""

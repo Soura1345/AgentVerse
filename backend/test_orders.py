@@ -9,6 +9,7 @@ from stellar_sdk import Address, Keypair, scval
 
 from app.main import app
 from app import orders
+from migrate import migrate
 
 client = TestClient(app)
 root = Path(__file__).parent
@@ -30,6 +31,11 @@ with TemporaryDirectory() as folder, patch.object(orders, "DB", Path(folder) / "
         patch.dict(orders.os.environ, GEMINI_API_KEY="offline", APP_ENV="test",
                    VERCEL="", VERCEL_ENV="", DATABASE_URL=orders.os.getenv("TEST_DATABASE_URL", "")), \
         patch.object(orders.document_agent, "ChatGoogleGenerativeAI") as model:
+    url = orders.os.getenv("TEST_DATABASE_URL")
+    if url:
+        migrate(url=url)
+    else:
+        migrate(orders.DB)
     assert client.get("/api/health").json() == {"status": "healthy"}
     assert client.get("/api/ready").json()["status"] == "ready"
     with patch.dict(orders.os.environ, VERCEL_ENV="production"):
