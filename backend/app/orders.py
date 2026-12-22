@@ -19,8 +19,8 @@ from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 from stellar_sdk import SorobanServer, scval, xdr
 
-from app.network import CHAIN,preflight
-from app import csv_agent, reports, auth, catalog, history, jobs, uploads
+from app.network import CHAIN, preflight
+from app import operations, csv_agent, reports, auth, catalog, history, jobs, uploads
 from app.storage import check_upload, database, reserve
 
 router = APIRouter()
@@ -28,6 +28,7 @@ DB = Path(__file__).resolve().parents[1] / "orders.sqlite"
 REGISTRY = CHAIN.registry
 ESCROW_V2 = CHAIN.escrow
 PUBLISHER = CHAIN.publisher
+
 
 @router.get("/network")
 def network_config():
@@ -62,7 +63,9 @@ def ready():
         db.execute(
             "SELECT verified_buyer, execution, listing_registry FROM orders LIMIT 1"
         )
+        stopped = operations.paused(db)
     return {
+        "new_orders": not stopped,
         "status": "ready",
         "payments": "testnet" if REGISTRY else "demo",
         "storage": "postgres" if os.getenv("DATABASE_URL") else "sqlite",
@@ -93,6 +96,8 @@ def create(
     extra: list[UploadFile] = File(default=[]),
 ):
     check_mode()
+    with database(DB) as db:
+        operations.sales(db)
     if file.size and file.size > uploads.LIMIT:
         raise HTTPException(413, "Choose a file up to 4 MiB.")
     buyer = identity(request, True) if REGISTRY else ""
@@ -132,6 +137,7 @@ def create(
     secret = secrets.token_hex(32)
     nonce = hashlib.sha256(secret.encode()).hexdigest()
     with database(DB) as db:
+        operations.sales(db)
         db.execute(
             """INSERT INTO orders (id, registry, listing_registry, registry_version, owner, buyer, agent, name, amount,
                    filename, question, input, verified_buyer, upload_id, upload_expires, filename_expires, result_expires, template, listing_version, parameters, execution_version, payment, execution, status, started, answer, error) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'Awaiting funding','Idle','Awaiting funding',0,'','')""",
@@ -219,8 +225,7 @@ def sync(db, order):
                     or escrow["buyer"].address != order["buyer"]
                     or escrow["nonce"].hex() != nonce
                     or escrow["fee"] != 0
-                    or escrow["asset"].address
-                    != CHAIN.asset
+                    or escrow["asset"].address != CHAIN.asset
                 ):
                     raise HTTPException(409, "Unexpected escrow terms.")
                 order["deadline"] = escrow["deadline"]
@@ -388,6 +393,7 @@ def import_receipt(nonce: str, body: Receipt, request: Request):
 
 
 def funding_check(db, order):
+    operations.sales(db)
     if order["expired"] or order["status"] != "Awaiting funding":
         raise HTTPException(409, "Upload expired or payment already processed.")
     preflight()
@@ -471,6 +477,8 @@ def handle(action: str, request: Request, authorization: str = Header()):
             ("release", "Ready"),
             ("refund", "Failed"),
         }:
+            if action == "fund":
+                operations.sales(db)
             if action == "fund" and order["expired"]:
                 raise HTTPException(409, "Upload expired.")
             target = {"fund": "Funded", "release": "Released", "refund": "Refunded"}[
@@ -490,7 +498,7 @@ def handle(action: str, request: Request, authorization: str = Header()):
 
 def public(order):
     return {
-        "network":order["network"],
+        "network": order["network"],
         "structured": json.loads(order["structured"])
         if order["answer"] and order["structured"]
         else None,

@@ -1,6 +1,7 @@
 """Local AgentVerse demo. Place in backend/app/document_agent.py."""
 
-import logging, re
+import time, re
+from app import operations
 import os
 from pathlib import Path
 from typing import TypedDict
@@ -51,6 +52,7 @@ def generate(job: Job):
         models.append(fallback)
 
     for index, name in enumerate(models):
+        started = time.monotonic()
         try:
             model = ChatGoogleGenerativeAI(
                 model=name,
@@ -66,12 +68,13 @@ def generate(job: Job):
                 exc, (TimeoutError, GoogleTimeoutError)
             )
             # Never log provider messages, which may include user data.
-            logging.getLogger(__name__).warning(
-                "Gemini attempt %d failed (%s, status %s)",
-                index + 1,
-                type(exc).__name__,
-                code if isinstance(code, int) else "unknown",
+            operations.log(
+                "model.failure",
+                status=code if type(code) == int else 504 if transient else 502,
+                started=started,
             )
+            if operations.request_id.get():
+                operations.failure("provider")
             if transient and index + 1 < len(models):
                 continue
             if transient:
@@ -90,6 +93,7 @@ def generate(job: Job):
             raise HTTPException(
                 502, "Gemini request failed. Check the document and try again."
             ) from None
+        operations.log("model.complete", status=200, started=started)
         if not answer:
             raise HTTPException(
                 502, "Gemini returned no answer. Try a different question."

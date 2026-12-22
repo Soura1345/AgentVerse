@@ -1,12 +1,12 @@
 """At-least-once execution with leased jobs and fenced result writes."""
 
-import logging, json
+import json
 import secrets
 import time
 
 from fastapi import HTTPException
 
-from app import csv_agent, reports, orders, uploads
+from app import operations, csv_agent, reports, orders, uploads
 from app.storage import database, reserve, transaction
 
 LEASE = 300
@@ -40,7 +40,15 @@ def claim(db):
                 WHERE o.network=? AND COALESCE(o.registry,'') IN (?,?) AND state IN ('Queued','Running') AND lease_until<=?
                 ORDER BY created,order_id LIMIT 1)
             AND state IN ('Queued','Running') AND lease_until<=? RETURNING *""",
-            (token, now + LEASE, "testnet" if orders.REGISTRY else "simulated", orders.REGISTRY,orders.ESCROW_V2 or orders.REGISTRY,now, now),
+            (
+                token,
+                now + LEASE,
+                "testnet" if orders.REGISTRY else "simulated",
+                orders.REGISTRY,
+                orders.ESCROW_V2 or orders.REGISTRY,
+                now,
+                now,
+            ),
         ).fetchone()
         if not row:
             return None
@@ -115,6 +123,9 @@ def work_once():
         job = claim(db)
     if not job:
         return False
+    token = operations.request_id.set(secrets.token_hex(16))
+    started = time.monotonic()
+    operations.log("job.running")
     try:
         if job["claims"] > 3:
             raise HTTPException(
@@ -153,10 +164,17 @@ def work_once():
             raise HTTPException(409, "Unknown execution template.")
         active_order(job)
         finish(job, answer, structured=structured)
+        operations.log("job.ready", started=started)
     except HTTPException as exc:
+        operations.log("job.failed", status=exc.status_code, started=started)
+        operations.failure("worker")
         finish(job, error=exc.detail)
     except Exception:
+        operations.log("job.failed", status=500, started=started)
+        operations.failure("worker")
         finish(job, error="Processing failed. Retry with the same escrow.")
+    finally:
+        operations.request_id.reset(token)
     return True
 
 
@@ -171,5 +189,5 @@ def serve(stop):
             if work_once():
                 continue
         except Exception:
-            logging.error("Worker storage unavailable. Retrying.")
+            operations.log("alert.worker_storage")
         stop.wait(1)

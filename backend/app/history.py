@@ -6,12 +6,22 @@ from fastapi import HTTPException
 from stellar_sdk import Address, SorobanServer, TransactionEnvelope, scval
 
 from app.network import CHAIN
+
 RPC = CHAIN.rpc
 
 
 def invocation(xdr):
-    env = TransactionEnvelope.from_xdr(xdr, CHAIN.passphrase)
-    (op,) = env.transaction.operations
+    from stellar_sdk import FeeBumpTransactionEnvelope
+    from stellar_sdk import xdr as wire
+
+    outer = wire.TransactionEnvelope.from_xdr(xdr)
+    if outer.type == wire.EnvelopeType.ENVELOPE_TYPE_TX_FEE_BUMP:
+        env = FeeBumpTransactionEnvelope.from_xdr_object(outer, CHAIN.passphrase)
+        transaction = env.transaction.inner_transaction_envelope.transaction
+    else:
+        env = TransactionEnvelope.from_xdr_object(outer, CHAIN.passphrase)
+        transaction = env.transaction
+    (op,) = transaction.operations
     call = op.host_function.invoke_contract
     return (
         env.hash_hex(),
@@ -76,9 +86,7 @@ def record(db, order, action, tx_hash, status="pending", ledger=None):
 
 def register(db, order, action, envelope):
     try:
-        tx = TransactionEnvelope.from_xdr(
-            envelope, CHAIN.passphrase
-        ).transaction
+        tx = TransactionEnvelope.from_xdr(envelope, CHAIN.passphrase).transaction
         if (
             tx.source.account_id != order["buyer"]
             or not time.time()
@@ -117,6 +125,9 @@ def reconcile(db, order):
             capture(db, order, result)
             record(db, order, row["action"], receipt[0], status, result.ledger)
         except Exception:
+            from app.operations import failure
+
+            failure("reconciliation")
             # A failed RPC lookup must not enable another transfer.
             continue
     return [

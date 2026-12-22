@@ -86,6 +86,12 @@ def configure(env):
             )
         ):
             raise RuntimeError("Invalid Testnet contract or publisher.")
+    if env.get("VERCEL") and env.get("VERCEL_ENV") not in (
+        "preview",
+        "production",
+        "development",
+    ):
+        raise RuntimeError("Unknown Vercel environment.")
     managed = env.get("VERCEL_ENV") in ("preview", "production") or env.get(
         "APP_ENV"
     ) in ("preview", "production")

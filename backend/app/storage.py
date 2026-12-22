@@ -28,14 +28,31 @@ def database(path):
     try:
         if url:
             with psycopg.connect(
-                url, autocommit=True, row_factory=dict_row, connect_timeout=5, prepare_threshold=None
+                url,
+                autocommit=True,
+                row_factory=dict_row,
+                connect_timeout=5,
+                prepare_threshold=None,
             ) as conn:
-                from app.network import CHAIN,STAGE
-                binding=conn.execute("SELECT network,stage,registry,publisher,escrow FROM deployment WHERE singleton=1").fetchone()
-                if (binding and tuple(binding.values())!=(CHAIN.network,STAGE,CHAIN.registry,CHAIN.publisher,CHAIN.escrow)) or (not binding and STAGE in ("preview","production")):
-                    raise HTTPException(503,"Database deployment mismatch.")
+                from app.network import CHAIN, STAGE
+
+                binding = conn.execute(
+                    "SELECT network,stage,registry,publisher,escrow FROM deployment WHERE singleton=1"
+                ).fetchone()
+                if (
+                    binding
+                    and tuple(binding.values())
+                    != (
+                        CHAIN.network,
+                        STAGE,
+                        CHAIN.registry,
+                        CHAIN.publisher,
+                        CHAIN.escrow,
+                    )
+                ) or (not binding and STAGE in ("preview", "production")):
+                    raise HTTPException(503, "Database deployment mismatch.")
                 yield PostgresOrders(conn)
-        elif os.getenv("VERCEL") or os.getenv("APP_ENV") == "production":
+        elif os.getenv("VERCEL") or os.getenv("APP_ENV") in ("preview", "production"):
             raise HTTPException(503, "Order storage is not configured.")
         else:
             db = sqlite3.connect(path, isolation_level=None)
@@ -45,7 +62,9 @@ def database(path):
             finally:
                 db.close()
     except (psycopg.Error, sqlite3.Error) as exc:
-        raise HTTPException(503, "Order storage unavailable. Please retry later.") from exc
+        raise HTTPException(
+            503, "Order storage unavailable. Please retry later."
+        ) from exc
 
 
 @contextmanager

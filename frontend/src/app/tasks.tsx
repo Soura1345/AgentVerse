@@ -12,7 +12,7 @@ import {
 import { actionError } from "./wallet-check";
 import { useEffect, useState, useRef } from "react";
 import { ArrowRight, ShieldCheck, Upload, RefreshCw } from "lucide-react";
-import {chain,label} from "./network";
+import { chain, label } from "./network";
 import { registry, escrow, escrowV2 } from "./registry";
 
 const api = registry
@@ -38,7 +38,8 @@ export type Listing = {
   owner: string;
 };
 type Task = Omit<Listing, "active"> & {
-  buyer: string; network:string;
+  buyer: string;
+  network: string;
   id: string;
   status: string;
   answer: string;
@@ -233,8 +234,7 @@ export function Hire({
         </form>
         <aside className="panel">
           <small>
-            <ShieldCheck />{" "}
-            {registry ? label : "Demo · simulated escrow"}
+            <ShieldCheck /> {registry ? label : "Demo · simulated escrow"}
           </small>
           <h2>{price(listing.amount)}</h2>
           <p>{listing.description}</p>
@@ -285,7 +285,6 @@ function TaskCard({ secret, wallet }: { secret: string; wallet: string }) {
         if (active) {
           setTask((previous) => (previous && settled(previous) ? previous : t));
           setMessage("");
-          setError("");
         }
       })
       .catch((e) => {
@@ -439,7 +438,13 @@ function TaskCard({ secret, wallet }: { secret: string; wallet: string }) {
             ? "#" + task.id.slice(0, 10) + " · " + task.filename
             : "Loading order…"}
         </small>
-        <button disabled={busy} onClick={() => setRefresh((n) => n + 1)}>
+        <button
+          disabled={busy}
+          onClick={() => {
+            setError("");
+            setRefresh((n) => n + 1);
+          }}
+        >
           <RefreshCw />
           Refresh
         </button>
@@ -465,7 +470,7 @@ function TaskCard({ secret, wallet }: { secret: string; wallet: string }) {
                   {confirmation} · {action} {ledger ? "· ledger " + ledger : ""}{" "}
                   ·{" "}
                   <a
-                    href={chain.explorer+"/tx/" + hash}
+                    href={chain.explorer + "/tx/" + hash}
                     target="_blank"
                     rel="noopener noreferrer"
                   >
@@ -648,9 +653,7 @@ export function Dashboard({ wallet }: { wallet: string }) {
   }, [wallet, offset, filter, refresh]);
   return (
     <section className="tasks">
-      <small>
-        {registry ? label : "Demo · simulated XLM payments"}
-      </small>
+      <small>{registry ? label : "Demo · simulated XLM payments"}</small>
       <h1>Task dashboard</h1>
       {registry && wallet && (
         <div className="row">

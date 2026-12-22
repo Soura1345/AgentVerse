@@ -13,7 +13,9 @@ if __name__ == "__main__":
         REGISTRY_ID="",
         ESCROW_V2_ID="",
         AGENT_PUBLISHER="",
-        GEMINI_API_KEY="",
+        GEMINI_API_KEY="offline",
+        GEMINI_MODEL="primary",
+        GEMINI_FALLBACK_MODEL="backup",
         APP_ENV="test",
         VERCEL="",
         VERCEL_ENV="",
@@ -29,6 +31,19 @@ if __name__ == "__main__":
     from app.main import app
     from migrate import migrate
 
+    from app import document_agent
+    from types import SimpleNamespace
+
+    class FakeGemini:
+        def __init__(self, model, **kwargs):
+            self.name = model
+
+        def invoke(self, messages):
+            if self.name == "primary":
+                raise TimeoutError()
+            return SimpleNamespace(text="Synthetic fallback [p. 2]")
+
+    document_agent.ChatGoogleGenerativeAI = FakeGemini
     # The isolated test server uses real SEP-10 signatures without contacting Horizon.
     auth.authority = lambda account: (1, [auth.Ed25519PublicKeySigner(account, 1)])
     with TemporaryDirectory() as folder:

@@ -70,6 +70,8 @@ jobs:
       - run: python test_document.py
       - run: |
           python test_recovery.py
+          python test_operations.py
+          python test_network.py
           python test_tools.py
           python test_templates.py
           python test_community.py

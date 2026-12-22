@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app import (
+    operations,
     support,
     trust,
     reports,
@@ -24,6 +25,7 @@ from app.uploads import BodyLimit
 async def lifespan(app):
     if orders.REGISTRY:
         from fastapi.concurrency import run_in_threadpool
+
         await run_in_threadpool(orders.preflight)
     # Local SQLite demos have no process supervisor.
     stop = threading.Event()
@@ -47,7 +49,9 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
+    allow_origins=[]
+    if os.getenv("APP_ENV") in ("production", "preview")
+    else [
         "http://localhost:3000",
         "http://127.0.0.1:3000",
         "http://localhost:3001",
@@ -80,7 +84,8 @@ async def session_guard(request: Request, call_next):
     response = await call_next(request)
     if auth_path or request.url.path.startswith(
         (
-            "/network","/api/network",
+            "/network",
+            "/api/network",
             "/community",
             "/api/community",
             "/orders",
@@ -134,3 +139,4 @@ def health():
 
 
 app.add_middleware(BodyLimit)
+app.middleware("http")(operations.trace)

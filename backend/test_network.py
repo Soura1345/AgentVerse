@@ -42,3 +42,21 @@ rpc.get_network.return_value.passphrase = TESTNET.passphrase
 reject(lambda: verify(rpc, replace(chain, asset=MAINNET.asset)))
 rpc.get_contract_data.assert_not_called()
 print("PASS isolated networks and deployment checks")
+
+# Preserve the outer hash for accounting and validate the actual inner call.
+from stellar_sdk import Account, TransactionBuilder, scval
+from app import history
+
+inner = (
+    TransactionBuilder(Account(publisher, 1), chain.passphrase, 100)
+    .append_invoke_contract_function_op(
+        registry, "deliver", [scval.to_address(publisher), scval.to_bytes(bytes(32))]
+    )
+    .set_timeout(90)
+    .build()
+)
+outer = TransactionBuilder.build_fee_bump_transaction(
+    publisher, 500, inner, chain.passphrase
+)
+assert history.invocation(outer.to_xdr())[0] == outer.hash_hex()
+assert history.invocation(outer.to_xdr())[1:] == history.invocation(inner.to_xdr())[1:]

@@ -109,7 +109,10 @@ def verify(url=""):
         patch.dict(os.environ, DATABASE_URL=url, APP_ENV="test", VERCEL="", VERCEL_ENV=""),
     ):
         target = {"url": url} if url else {"path": orders.DB}
-        with orders.database(orders.DB) as db:
+        # Construct the pre-migration schema without requiring a deployment binding.
+        from app.storage import PostgresOrders
+        with (psycopg.connect(url,row_factory=psycopg.rows.dict_row) if url else orders.database(orders.DB)) as raw:
+            db=PostgresOrders(raw) if url else raw
             seed(db, bool(url))
             before = snapshot(db)
         assert "002_metadata.sql" in migrate(**target)

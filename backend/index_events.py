@@ -9,8 +9,8 @@ if __name__ == "__main__":
     preflight()
     if not orders.REGISTRY:
         raise SystemExit("Set REGISTRY_ID.")
-    while orders.ESCROW_V2 and ingest(orders.ESCROW_V2) == 100:
-        pass
+    if orders.ESCROW_V2:
+        ingest(orders.ESCROW_V2)
     # Contract state remains authoritative after an RPC history gap or a missed submission.
     with database(orders.DB) as db:
         rows = db.execute("""SELECT * FROM orders WHERE network='testnet'

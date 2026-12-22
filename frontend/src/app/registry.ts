@@ -1,3 +1,4 @@
+import { reviewedSignature } from "./review-signature";
 import { checkWalletNetwork } from "./wallet-check";
 import { initializeWalletKit } from "./wallet";
 import { chain, label, verifyDeployment } from "./network";
@@ -150,23 +151,22 @@ async function submit(
     .setTimeout(120)
     .build();
   const prepared = await server.prepareTransaction(tx);
-  if (
-    !window.confirm(
-      label +
-        " · " +
-        summary +
-        " · source " +
-        owner +
-        " · network fees apply. Continue to wallet?",
-    )
-  )
-    throw Error("Signature cancelled. Nothing submitted.");
-  await assertWallet(StellarWalletsKit, owner);
-  progress("Review the Testnet transaction in your wallet.");
-  const signed = await StellarWalletsKit.signTransaction(prepared.toXDR(), {
-    address: owner,
-    networkPassphrase,
-  });
+  const signed = await reviewedSignature(
+    label +
+      " · " +
+      summary +
+      " · source " +
+      owner +
+      " · network fees apply. Continue to wallet?",
+    () => assertWallet(StellarWalletsKit, owner),
+    () => {
+      progress("Review the Testnet transaction in your wallet.");
+      return StellarWalletsKit.signTransaction(prepared.toXDR(), {
+        address: owner,
+        networkPassphrase,
+      });
+    },
+  );
   const envelope = TransactionBuilder.fromXDR(
     signed.signedTxXdr,
     networkPassphrase,
@@ -174,7 +174,6 @@ async function submit(
   const signedHash = envelope.hash();
   if (!prepared.hash().every((byte, i) => byte === signedHash[i]))
     throw Error("Wallet returned a different transaction.");
-  await assertWallet(StellarWalletsKit, owner);
   await beforeSend?.(prepared.toXDR());
   const result = await server.sendTransaction(envelope);
   if (!["PENDING", "DUPLICATE"].includes(result.status))
