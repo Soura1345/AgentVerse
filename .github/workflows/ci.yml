@@ -86,19 +86,38 @@ jobs:
     defaults:
       run:
         working-directory: soroban
+
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+
       - name: Install system dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y libdbus-1-dev libudev-dev pkg-config
-      - run: |
+
+      - name: Verify DBus installation
+        run: |
+          pkg-config --modversion dbus-1
+          pkg-config --libs --cflags dbus-1
+
+      - name: Install Rust toolchain
+        run: |
           rustup toolchain install 1.100.1 --profile minimal --target wasm32v1-none
           rustup override set 1.100.1
-      - run: cargo test --locked -p escrow-v2
-      - run: cargo test --locked -p agent-registry
-      - run: cargo install --locked stellar-cli --version 30.0.1
-      - run: stellar contract build --package agent-registry
-      - run: stellar contract build --package escrow-v2
+
+      - name: Test escrow-v2
+        run: cargo test --locked -p escrow-v2
+
+      - name: Test agent-registry
+        run: cargo test --locked -p agent-registry
+
+      - name: Install Stellar CLI
+        run: cargo install --locked stellar-cli --version 30.0.1
+
+      - name: Build agent-registry
+        run: stellar contract build --package agent-registry
+
+      - name: Build escrow-v2
+        run: stellar contract build --package escrow-v2
