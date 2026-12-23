@@ -479,3 +479,46 @@ aside h2 {
     padding-inline: 10px;
   }
 }
+
+.wallet .menu {
+  max-height: 78dvh;
+  overflow-y: auto;
+}
+.wallet-profile {
+  display: grid;
+  gap: 8px;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  padding: 12px 0;
+  border-block: 1px solid var(--line);
+}
+.wallet-profile select {
+  color: var(--ink);
+  background: var(--bg);
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.panel label {
+  display: block;
+  margin-block: 12px;
+}
+select {
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px;
+}
+.panel p,
+.panel small {
+  overflow-wrap: anywhere;
+}
+.reports { padding-block: 2rem; overflow-wrap:anywhere }
+.reports :is(h2,form,table,p) {margin-block:1rem}
+.testbanner {position:sticky;top:0;display:block;padding:1rem;background:#203745;color:white;z-index:2}
+.reports table {width:100%;text-align:left;border-collapse:collapse}
+.reports :is(td,th) {border-bottom:1px solid var(--line);padding:.55rem}
+.reports :is(input,select,button,textarea) {padding:.6rem;border:1px solid var(--line);border-radius:.5rem;max-width:100%}
+.reports button {cursor:pointer}

@@ -1,7 +1,10 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import {chain,label} from "./network";
+import { useState, useEffect, useRef } from "react";
 
+import { assertWallet, currentSession, logout, signIn, type Session } from "./auth-client";
+import { WalletProfile } from "./wallet-profile";
 import { Wallet, Copy, Check, LogOut, RefreshCw } from "lucide-react";
 
 let kitPromise: Promise<typeof import("@stellar-wallets-kit/kit")> | undefined;
@@ -16,7 +19,7 @@ export async function initializeWalletKit() {
       .then(([kit, modules]) => {
         kit.StellarWalletsKit.init({
           modules: modules.defaultModules(),
-          network: kit.Networks.TESTNET,
+          network: chain.passphrase as typeof kit.Networks.TESTNET,
 
           theme: {
             ...kit.SwkAppDarkTheme,
@@ -38,7 +41,9 @@ export async function initializeWalletKit() {
 export default function WalletControl({
   address,
   setAddress,
+  onIdentity,
 }: {
+  onIdentity: (value:string)=>void;
   address: string;
   setAddress: (value: string) => void;
 }) {
@@ -49,6 +54,31 @@ export default function WalletControl({
   const [balanceError, setBalanceError] = useState("");
   const [copied, setCopied] = useState(false);
   const [refresh, setRefresh] = useState(0);
+
+  const menu = useRef<HTMLDetailsElement>(null);
+  const [session, setSession] = useState<Session | null>(null);
+  const identity = session?.account === address ? session : null;
+
+  useEffect(() => onIdentity(identity?.account ?? ""), [identity, onIdentity]);
+
+  async function authenticate() {
+    setLoading(true);
+    setError("");
+    try {
+      const { StellarWalletsKit } = await initializeWalletKit();
+      setSession(await signIn(StellarWalletsKit, address));
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Wallet sign-in cancelled.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function signOut() {
+    const active = session ?? await currentSession();
+    if (active) await logout(active);
+    setSession(null);
+  }
 
   // Connect Wallet
   async function connectWallet() {
@@ -62,9 +92,10 @@ export default function WalletControl({
 
       if (result.address) {
         setAddress(result.address);
+        requestAnimationFrame(() => { if (menu.current) menu.current.open = true; });
       }
-    } catch (err) {
-      console.error("Wallet connection error:", err);
+    } catch {
+
 
       setError("Wallet connection failed or was cancelled.");
     } finally {
@@ -79,14 +110,15 @@ export default function WalletControl({
 
       const { StellarWalletsKit } = await initializeWalletKit();
 
+      await signOut();
       await StellarWalletsKit.disconnect();
 
       setAddress("");
       setBalance("");
       setError("");
       setCopied(false);
-    } catch (err) {
-      console.error(err);
+    } catch {
+
       setError("Unable to disconnect wallet.");
     } finally {
       setLoading(false);
@@ -97,6 +129,7 @@ export default function WalletControl({
   useEffect(() => {
     let active = true;
     let unsubscribe: (() => void) | undefined;
+    let revision = 0;
 
     async function setupWallet() {
       try {
@@ -107,13 +140,32 @@ export default function WalletControl({
         unsubscribe = StellarWalletsKit.on(
           KitEventType.STATE_UPDATED,
           (event) => {
-            if (active) {
-              setAddress(event.payload.address ?? "");
-            }
+            if (!active) return;
+            const change = ++revision;
+            const next = event.payload.address ?? "";
+            setAddress(next);
+            setSession(null);
+            currentSession().then(async (saved) => {
+              if (!active || change !== revision || !saved) return;
+              // The kit emits one initial snapshot. Every later change revokes
+              // the previous session, even if the wallet quickly switches back.
+              if (change > 1 || saved.account !== next || event.payload.networkPassphrase !== chain.passphrase) {
+                await logout(saved);
+              } else {
+                try {
+                  await assertWallet(StellarWalletsKit, saved.account);
+                  if (active && change === revision) setSession(saved);
+                } catch {
+                  await logout(saved);
+                }
+              }
+            }).catch(() => {
+              if (active) setError("Could not verify the wallet session. Reconnect and retry.");
+            });
           },
         );
-      } catch (err) {
-        console.error("Wallet initialization error:", err);
+      } catch {
+        if(active)setError("Wallet initialization failed.");
       }
     }
 
@@ -124,6 +176,36 @@ export default function WalletControl({
       unsubscribe?.();
     };
   }, [setAddress]);
+
+  // Check live wallet changes on focus and adapters that do not emit events.
+  useEffect(() => {
+    if (!identity) return;
+    let active = true;
+    const expiry = window.setTimeout(() => setSession(null),
+      Math.max(0, identity.expires_at * 1000 - Date.now()));
+    async function check(saved: Session) {
+      try {
+        const { StellarWalletsKit } = await initializeWalletKit();
+        await assertWallet(StellarWalletsKit, saved.account);
+      } catch {
+        if (!active) return;
+        setSession(null);
+        await logout(saved).catch(() => setError("Sign-out failed. Please reconnect and retry."));
+        return;
+      }
+      const latest = await currentSession().catch(() => undefined);
+      if (active && latest !== undefined && latest?.csrf !== saved.csrf) setSession(null);
+    }
+    const refresh = () => void check(identity);
+    const interval = window.setInterval(refresh, 15000);
+    window.addEventListener("focus", refresh);
+    return () => {
+      active = false;
+      window.clearTimeout(expiry);
+      window.clearInterval(interval);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [identity]);
 
   // Fetch XLM balance
   useEffect(() => {
@@ -138,7 +220,7 @@ export default function WalletControl({
         setBalance("");
 
         const response = await fetch(
-          `https://horizon-testnet.stellar.org/accounts/${encodeURIComponent(address)}`,
+          `${chain.horizon}/accounts/${encodeURIComponent(address)}`,
           {
             signal: controller.signal,
             cache: "no-store",
@@ -198,18 +280,35 @@ export default function WalletControl({
   return (
     <div className="wallet">
       {address ? (
-        <details>
+        <details ref={menu}>
           <summary className="btn">
-            <Wallet />
+            {identity?.avatar || <Wallet />}
             {address.slice(0, 5)}…{address.slice(-4)}
           </summary>
           <div className="panel menu">
-            <small>Stellar Testnet</small>
+            <small>{label}</small>
             <h3>
               {balanceLoading
                 ? "Refreshing…"
                 : balanceError || balance + " XLM"}
             </h3>
+            {identity ? (
+              <>
+                <WalletProfile key={identity.csrf} session={identity}
+                  onSave={(updated) => setSession((old) => old?.csrf === updated.csrf ? updated : old)} />
+                <button onClick={() => signOut().catch(() => setError("Sign-out failed. Please retry."))}>
+                  Sign out
+                </button>
+              </>
+            ) : (
+              <div className="wallet-profile">
+                Sign a one-time request for {location.host} on {label} to verify your wallet for 15 minutes.
+                It stays off the ledger, costs no XLM and authorizes no payment.
+                <button className="btn" onClick={authenticate} disabled={loading}>
+                  {loading ? "Please wait…" : "Sign in with wallet"}
+                </button>
+              </div>
+            )}
             <button onClick={copyAddress}>
               {copied ? <Check /> : <Copy />}Copy address
             </button>

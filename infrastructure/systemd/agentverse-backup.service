@@ -1,0 +1,7 @@
+[Service]
+Type=oneshot
+User=agentverse
+UMask=0077
+WorkingDirectory=/opt/agentverse/backend
+EnvironmentFile=/etc/agentverse/backup.env
+ExecStart=/opt/agentverse/backend/.venv/bin/python backup.py backup

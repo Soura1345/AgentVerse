@@ -1,16 +1,21 @@
+import { chain } from "./network.ts";
 type Wallet = Pick<
   typeof import("@stellar-wallets-kit/kit").StellarWalletsKit,
   "getNetwork"
 > & { selectedModule: { productId: string } };
 
 export async function checkWalletNetwork(wallet: Wallet, expected: string) {
-  // Some kit adapters do not implement getNetwork. Varial supports a live check.
-  if (wallet.selectedModule.productId !== "varial") return;
+  if (expected !== chain.passphrase) throw Error("Unapproved network.");
+  if (typeof wallet.getNetwork !== "function") return;
   const { networkPassphrase } = await wallet.getNetwork();
   if (!networkPassphrase) {
-    throw Error("Could not verify Varial’s network. Reconnect on Test Net and retry.");
+    throw Error(
+      "Could not verify wallet network. Reconnect on Test Net and retry.",
+    );
   }
   if (networkPassphrase !== expected) {
+    if (wallet.selectedModule.productId !== "varial")
+      throw Error("Switch your wallet to Stellar Testnet.");
     throw Error(
       "AgentVerse uses Stellar Testnet. In Varial, open Settings → Network and set the Current Network dropdown to Test Net. Then retry with the same account.",
     );
@@ -28,7 +33,11 @@ export function actionError(error: unknown): string {
         continue;
       }
     }
-    if (typeof error === "string" && error.trim() && error !== "[object Object]")
+    if (
+      typeof error === "string" &&
+      error.trim() &&
+      error !== "[object Object]"
+    )
       return error;
     break;
   }

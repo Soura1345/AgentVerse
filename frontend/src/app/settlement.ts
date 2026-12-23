@@ -34,3 +34,39 @@ export async function settleOnce<T extends Order>(
   };
   return confirmed;
 }
+
+export type ReviewAction = "accept" | "dispute" | "finalize";
+
+export function reviewActions(
+  task: Order & { payment: string; deadline: number; registry_version: number },
+  now: number,
+): ReviewAction[] {
+  if (task.registry_version !== 2 || settled(task) || !task.deadline) return [];
+  if (now >= task.deadline) return ["finalize"];
+  if (task.payment !== "Delivered") return [];
+  return task.status === "Ready" ? ["accept", "dispute"] : ["dispute"];
+}
+
+export async function reviewOnce<
+  T extends Order & {
+    payment: string;
+    deadline: number;
+    registry_version: number;
+  },
+>(
+  action: ReviewAction,
+  read: () => Promise<T>,
+  submit: (task: T) => Promise<string>,
+) {
+  const current = await read();
+  if (!reviewActions(current, Date.now() / 1000).includes(action))
+    return current;
+  try {
+    await submit(current);
+  } catch (error) {
+    const after = await read();
+    if (settled(after) || after.payment !== current.payment) return after;
+    throw error;
+  }
+  return read();
+}
