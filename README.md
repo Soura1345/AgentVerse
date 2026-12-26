@@ -13,6 +13,16 @@ AgentVerse is an AI marketplace prototype on Stellar Testnet. **Document AI** su
 
 Both agents use the same order and task dashboard. The unconfigured local demo simulates payments without a wallet. Follow the [registry guide](docs/registry.md) for wallet-signed Testnet escrow. Gemini usage may incur charges.
 
+## Playground and workflows
+
+Use `/playground` for CSV analysis, PDF extraction, sentence ranking and keyword counts. Open `/workflows` to save and run a sequence of up to five steps. Runs use built-in tools and never create orders or transfer XLM. Results are returned inline. Download them before navigating away. The history view shows the latest 50 runs within 30 days, including failures. The existing cleanup job deletes old run records.
+
+Apply migrations through `017_workspace.sql` before starting the updated backend. Demo workspaces use a random key saved in the browser. A configured Testnet marketplace uses its existing signed wallet sessions. The buyer overview counts released spending only when a matching release transfer has been recorded. Appearance settings sync after wallet sign-in.
+
+Gemini in these tools is off by default. To enable it on a configured Testnet server, set `LAB_GEMINI=1` and configure `GEMINI_API_KEY` in the backend environment. Each run containing Document AI requires user consent. Limits are 40 runs per workspace and 3,000 overall per UTC day, with up to five Gemini runs per wallet and 50 across the server. Retries and fallback calls can incur additional provider charges. Input limits are 32 KiB for UTF-8 text and CSV and 1 MiB for PDFs. The existing marketplace PDF order flow keeps its own settings.
+
+Run `.venv/bin/python test_workspace.py` from `backend` to exercise the new endpoints against disposable SQLite storage with signed test sessions and a mocked model.
+
 ## Quick start
 
 Use Node.js 24 or 26 with npm and Python 3.13 or 3.14. Start both terminals in the repository root. Docker, Rust and the Stellar CLI are optional for the PDF demo.
