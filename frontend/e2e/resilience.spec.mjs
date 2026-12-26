@@ -5,7 +5,7 @@ import { stripTypeScriptTypes } from "node:module";
 test("phone keyboard and System, light and dark themes", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await page.emulateMedia({ colorScheme: "light" });
-  await page.goto("/");
+  await page.goto("/marketplace");
   await expect(page.getByRole("article")).toHaveCount(2);
   const app = page.locator(".app");
   await expect(app).toHaveCSS("color-scheme", "light");
@@ -74,11 +74,11 @@ test("cancelled signatures and account switches never return a signed payment", 
 test("failed funding stays actionable and pending receipts block duplicate payments", async ({
   page,
 }) => {
-  await page.goto("/");
+  await page.goto("/marketplace");
   await page
     .getByRole("article")
     .filter({ hasText: "DataMind" })
-    .getByRole("link")
+    .getByRole("link",{name:"Hire agent"})
     .click();
   await page
     .getByLabel("Choose a CSV file")
@@ -125,11 +125,11 @@ test("failed funding stays actionable and pending receipts block duplicate payme
 test("synthetic PDF uses the fallback model after primary timeout", async ({
   page,
 }) => {
-  await page.goto("/");
+  await page.goto("/marketplace");
   await page
     .getByRole("article")
     .filter({ hasText: "Document AI" })
-    .getByRole("link")
+    .getByRole("link",{name:"Hire agent"})
     .click();
   await page.getByLabel("Choose a PDF").setInputFiles({name:"synthetic.pdf",mimeType:"application/pdf",buffer:readFileSync("../backend/sample.pdf")});
   await page.getByRole("button", { name: "Create order" }).click();

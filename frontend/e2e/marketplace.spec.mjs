@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 
 test("guest can filter, search and inspect a listing without a wallet", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/marketplace");
   const cards = page.getByRole("article");
   await expect(cards).toHaveCount(2);
   await page.getByRole("button", { name: "PDF", exact: true }).click();
@@ -17,8 +17,8 @@ test("guest can filter, search and inspect a listing without a wallet", async ({
 });
 
 test("buyer funds, runs, releases and reopens the original task", async ({ page, browser }) => {
-  await page.goto("/");
-  await page.getByRole("article").filter({ hasText: "DataMind" }).getByRole("link").click();
+  await page.goto("/marketplace");
+  await page.getByRole("article").filter({ hasText: "DataMind" }).getByRole("link",{name:"Hire agent"}).click();
   await page.getByLabel("Choose a CSV file").setInputFiles({
     name: "synthetic.csv",
     mimeType: "text/csv",
@@ -53,20 +53,25 @@ test("buyer funds, runs, releases and reopens the original task", async ({ page,
   await expect(task).toContainText("Released");
 
   const returning = await browser.newPage({ storageState });
-  await returning.goto("/");
+  await returning.goto("/dashboard");
+  await expect(returning.locator(".record")).toContainText("Released");
   const reopened = capture(returning, "/orders/status");
-  await returning.getByRole("link", { name: "Tasks" }).click();
+  await returning.getByRole("link", { name: "Tasks", exact: true }).click();
   await expect(returning.getByRole("heading", { name: "Task dashboard" })).toBeVisible();
   expect((await reopened).id).toBe(id);
   const saved = returning.getByRole("article");
   await expect(saved).toContainText(original);
   await expect(saved).toContainText("Released");
   await expect(saved).toContainText("mean 100");
+  await returning.reload();
+  await expect(saved).toContainText("Released");
+  await returning.getByRole("link", { name: "Transactions" }).click();
+  await expect(returning.locator(".record")).toContainText("Released");
   await returning.close();
 });
 
 test("advanced discovery filters spreadsheets and compares listings", async ({page}) => {
-  await page.goto("/");
+  await page.goto("/marketplace");
   await expect(page.getByRole("article")).toHaveCount(2);
   await page.getByText(/Advanced search, comparisons/).click();
   await page.getByRole("checkbox", {name:/DataMind/}).check();
