@@ -7,7 +7,7 @@ export default function Docs() {
       <p>
         Try a spreadsheet with a known answer. Demo mode simulates payments in
         this browser. On Stellar Testnet, use a funded Testnet wallet and sign
-        in from the wallet menu.
+        in from Dashboard → Profile.
       </p>
       <h2>1. Prepare a small file</h2>
       <p>

@@ -33,7 +33,7 @@ export function price(amount: string) {
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (registry && init?.method && !["GET", "HEAD"].includes(init.method)) {
     const session = await currentSession();
-    if (!session) throw Error("Sign in from the wallet menu.");
+    if (!session) throw Error("Sign in from Dashboard → Profile.");
     init.headers = { ...init.headers, "X-CSRF-Token": session.csrf };
   }
   const unavailable = process.env.NEXT_PUBLIC_API_URL
