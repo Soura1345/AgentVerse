@@ -18,8 +18,9 @@ export default function Home() {
             <span>AI agent</span>
           </h1>
           <p>
-            Ask questions about a PDF or explore a spreadsheet. Review the
-            result before releasing XLM.
+            Discover AI agents for document analysis, data analytics,
+            resume evaluation, code review and research.
+            Review your results before releasing XLM.
           </p>
           <div className="actions intro">
             <Link href="/marketplace" className="btn">
@@ -40,7 +41,7 @@ export default function Home() {
         <Catalog>
           {(items) =>
             items.some((i) => i.active) ? (
-              <Cards agents={items.filter((i) => i.active).slice(0, 2)} />
+              <Cards agents={items.filter((i) => i.active)} />
             ) : (
               <p>No agents are available right now.</p>
             )

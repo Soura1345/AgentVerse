@@ -269,7 +269,13 @@ def edit(draft: Draft, request: Request):
 @router.post("/preview")
 def preview(
     request: Request,
-    template: Literal["csv", "pdf"] = Form(),
+    template: Literal[
+        "csv",
+        "pdf",
+        "resume",
+        "code",
+        "research"
+    ] = Form(),
     max_items: int = Form(ge=1, le=10000),
     file: UploadFile = File(),
 ):
