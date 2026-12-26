@@ -1,11 +1,24 @@
 "use client";
 
-import {chain,label} from "./network";
+import { chain, label } from "./network";
 import { useState, useEffect, useRef } from "react";
 
-import { assertWallet, currentSession, logout, signIn, type Session } from "./auth-client";
-import { WalletProfile } from "./wallet-profile";
-import { Wallet, Copy, Check, LogOut, RefreshCw } from "lucide-react";
+import {
+  assertWallet,
+  currentSession,
+  logout,
+  type Session,
+} from "./auth-client";
+import Link from "next/link";
+import {
+  Wallet,
+  Copy,
+  Check,
+  LogOut,
+  RefreshCw,
+  X,
+  UserRound,
+} from "lucide-react";
 
 let kitPromise: Promise<typeof import("@stellar-wallets-kit/kit")> | undefined;
 
@@ -41,7 +54,8 @@ export async function initializeWalletKit() {
 export default function WalletControl({
   address,
   setAddress,
-  session, setSession,
+  session,
+  setSession,
 }: {
   session: Session | null;
   setSession: React.Dispatch<React.SetStateAction<Session | null>>;
@@ -56,27 +70,12 @@ export default function WalletControl({
   const [copied, setCopied] = useState(false);
   const [refresh, setRefresh] = useState(0);
 
-  const menu = useRef<HTMLDetailsElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
 
   const identity = session?.account === address ? session : null;
 
-
-
-  async function authenticate() {
-    setLoading(true);
-    setError("");
-    try {
-      const { StellarWalletsKit } = await initializeWalletKit();
-      setSession(await signIn(StellarWalletsKit, address));
-    } catch (error) {
-      setError(error instanceof Error ? error.message : "Wallet sign-in cancelled.");
-    } finally {
-      setLoading(false);
-    }
-  }
-
   async function signOut() {
-    const active = session ?? await currentSession();
+    const active = session ?? (await currentSession());
     if (active) await logout(active);
     setSession(null);
   }
@@ -93,12 +92,11 @@ export default function WalletControl({
 
       if (result.address) {
         setAddress(result.address);
-        requestAnimationFrame(() => { if (menu.current) menu.current.open = true; });
+        dialog.current?.showModal();
       }
-    } catch {
-
-
-      setError("Wallet connection failed or was cancelled.");
+    } catch (cause) {
+      if ((cause as { code?: number } | null)?.code !== -1)
+        setError("Wallet connection failed. Try again.");
     } finally {
       setLoading(false);
     }
@@ -114,12 +112,12 @@ export default function WalletControl({
       await signOut();
       await StellarWalletsKit.disconnect();
 
+      dialog.current?.close();
       setAddress("");
       setBalance("");
       setError("");
       setCopied(false);
     } catch {
-
       setError("Unable to disconnect wallet.");
     } finally {
       setLoading(false);
@@ -146,27 +144,36 @@ export default function WalletControl({
             const next = event.payload.address ?? "";
             setAddress(next);
             setSession(null);
-            currentSession().then(async (saved) => {
-              if (!active || change !== revision || !saved) return;
-              // The kit emits one initial snapshot. Every later change revokes
-              // the previous session, even if the wallet quickly switches back.
-              if (change > 1 || saved.account !== next || event.payload.networkPassphrase !== chain.passphrase) {
-                await logout(saved);
-              } else {
-                try {
-                  await assertWallet(StellarWalletsKit, saved.account);
-                  if (active && change === revision) setSession(saved);
-                } catch {
+            currentSession()
+              .then(async (saved) => {
+                if (!active || change !== revision || !saved) return;
+                // The kit emits one initial snapshot. Every later change revokes
+                // the previous session, even if the wallet quickly switches back.
+                if (
+                  change > 1 ||
+                  saved.account !== next ||
+                  event.payload.networkPassphrase !== chain.passphrase
+                ) {
                   await logout(saved);
+                } else {
+                  try {
+                    await assertWallet(StellarWalletsKit, saved.account);
+                    if (active && change === revision) setSession(saved);
+                  } catch {
+                    await logout(saved);
+                  }
                 }
-              }
-            }).catch(() => {
-              if (active) setError("Could not verify the wallet session. Reconnect and retry.");
-            });
+              })
+              .catch(() => {
+                if (active)
+                  setError(
+                    "Could not verify the wallet session. Reconnect and retry.",
+                  );
+              });
           },
         );
       } catch {
-        if(active)setError("Wallet initialization failed.");
+        if (active) setError("Wallet initialization failed.");
       }
     }
 
@@ -182,8 +189,10 @@ export default function WalletControl({
   useEffect(() => {
     if (!identity) return;
     let active = true;
-    const expiry = window.setTimeout(() => setSession(null),
-      Math.max(0, identity.expires_at * 1000 - Date.now()));
+    const expiry = window.setTimeout(
+      () => setSession(null),
+      Math.max(0, identity.expires_at * 1000 - Date.now()),
+    );
     async function check(saved: Session) {
       try {
         const { StellarWalletsKit } = await initializeWalletKit();
@@ -191,11 +200,14 @@ export default function WalletControl({
       } catch {
         if (!active) return;
         setSession(null);
-        await logout(saved).catch(() => setError("Sign-out failed. Please reconnect and retry."));
+        await logout(saved).catch(() =>
+          setError("Sign-out failed. Please reconnect and retry."),
+        );
         return;
       }
       const latest = await currentSession().catch(() => undefined);
-      if (active && latest !== undefined && latest?.csrf !== saved.csrf) setSession(null);
+      if (active && latest !== undefined && latest?.csrf !== saved.csrf)
+        setSession(null);
     }
     const refresh = () => void check(identity);
     const interval = window.setInterval(refresh, 15000);
@@ -278,59 +290,104 @@ export default function WalletControl({
     }
   }
 
+  const shortAddress = address.slice(0, 5) + "…" + address.slice(-4);
   return (
     <div className="wallet">
-      {address ? (
-        <details ref={menu}>
-          <summary className="btn">
-            {identity?.avatar || <Wallet />}
-            {address.slice(0, 5)}…{address.slice(-4)}
-          </summary>
-          <div className="panel menu">
-            <small>{label}</small>
-            <h3>
-              {balanceLoading
-                ? "Refreshing…"
-                : balanceError || balance + " XLM"}
-            </h3>
-            {identity ? (
-              <>
-                <WalletProfile key={identity.csrf} session={identity}
-                  onSave={(updated) => setSession((old) => old?.csrf === updated.csrf ? updated : old)} />
-                <button onClick={() => signOut().catch(() => setError("Sign-out failed. Please retry."))}>
-                  Sign out
-                </button>
-              </>
-            ) : (
-              <div className="wallet-profile">
-                Sign a one-time request for {location.host} on {label} to verify your wallet for 15 minutes.
-                It stays off the ledger, costs no XLM and authorizes no payment.
-                <button className="btn" onClick={authenticate} disabled={loading}>
-                  {loading ? "Please wait…" : "Sign in with wallet"}
-                </button>
-              </div>
-            )}
-            <button onClick={copyAddress}>
-              {copied ? <Check /> : <Copy />}Copy address
-            </button>
-            <button onClick={() => setRefresh((r) => r + 1)}>
-              <RefreshCw />
-              Refresh
-            </button>
-            <button onClick={disconnectWallet} disabled={loading}>
-              <LogOut />
-              Disconnect
+      <button
+        className="btn"
+        aria-haspopup="dialog"
+        disabled={loading}
+        aria-label={address ? "Open wallet " + shortAddress : "Connect wallet"}
+        onClick={() =>
+          address ? dialog.current?.showModal() : connectWallet()
+        }
+      >
+        {identity?.avatar || <Wallet />}
+        {address ? shortAddress : loading ? "Connecting…" : "Connect wallet"}
+      </button>
+      <dialog
+        ref={dialog}
+        className="walletDialog"
+        aria-labelledby="walletTitle"
+        onClose={() => {
+          setError("");
+          setCopied(false);
+        }}
+        onClick={(event) => {
+          if (event.target === event.currentTarget) event.currentTarget.close();
+        }}
+      >
+        <div className="walletContent">
+          <div className="walletHeading">
+            <h2 id="walletTitle">
+              <Wallet /> Wallet
+            </h2>
+            <button
+              aria-label="Close wallet"
+              onClick={() => dialog.current?.close()}
+            >
+              <X />
             </button>
           </div>
-        </details>
-      ) : (
-        <button className="btn" disabled={loading} onClick={connectWallet}>
-          <Wallet />
-          {loading ? "Connecting…" : "Connect wallet"}
-        </button>
-      )}
+          {address ? (
+            <>
+              <div className="walletBalance">
+                <small>{label}</small>
+                <strong aria-live="polite">
+                  {balanceLoading
+                    ? "Refreshing…"
+                    : balanceError || balance + " XLM"}
+                </strong>
+                <button
+                  onClick={copyAddress}
+                  aria-label="Copy address"
+                  title={address}
+                >
+                  {copied ? <Check /> : <Copy />}
+                  {copied ? "Copied" : shortAddress}
+                </button>
+              </div>
+              <div className="walletActions">
+                <button
+                  disabled={balanceLoading}
+                  onClick={() => setRefresh((r) => r + 1)}
+                >
+                  <RefreshCw />
+                  Refresh
+                </button>
+                <Link
+                  className="secondary"
+                  href="/dashboard/profile"
+                  onClick={() => dialog.current?.close()}
+                >
+                  <UserRound />
+                  Profile
+                </Link>
+                {identity && (
+                  <button
+                    onClick={() =>
+                      signOut().catch(() =>
+                        setError("Sign-out failed. Please retry."),
+                      )
+                    }
+                  >
+                    Sign out
+                  </button>
+                )}
+                <button disabled={loading} onClick={disconnectWallet}>
+                  <LogOut />
+                  Disconnect
+                </button>
+              </div>
+            </>
+          ) : (
+            <p>Wallet disconnected.</p>
+          )}
+          {error && <p role="alert">{error}</p>}
+        </div>
+      </dialog>
       {error && (
-        <button className="panel menu" onClick={() => setError("")}>
+        <button className="walletError" onClick={() => setError("")}>
           {error} ×
         </button>
       )}

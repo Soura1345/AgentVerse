@@ -510,7 +510,7 @@ export function Dashboard({ wallet }: { wallet: string }) {
     async function loadPage() {
       const session = await currentSession();
       if (session?.account !== wallet)
-        throw Error("Sign in from the wallet menu to view tasks.");
+        throw Error("Sign in from Dashboard → Profile to view tasks.");
       let failed = false;
       for (const secret of historyFor(wallet)) {
         try {

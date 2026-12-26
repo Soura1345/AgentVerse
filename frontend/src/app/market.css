@@ -95,29 +95,86 @@ nav [aria-current]::before {
 .themes svg {
   width: 16px;
 }
-.wallet {
-  position: relative;
-}
-.wallet summary::-webkit-details-marker {
-  display: none;
-}
-.wallet .menu {
-  position: absolute;
-  top: calc(100% + 12px);
-  right: 0;
-  width: min(300px, 88vw);
-  z-index: 2;
+.walletDialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(392px, calc(100vw - 32px));
+  max-height: calc(100dvh - 40px);
+  overflow: auto;
+  padding: 0;
+  color: var(--ink);
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: 22px;
+  box-shadow: 0 22px 90px #0005;
+}
+.walletDialog::backdrop {
+  background: #08080899;
+  backdrop-filter: blur(6px);
+}
+body:has(.walletDialog[open]) {
+  overflow: hidden;
+}
+.walletContent {
   padding: 20px;
 }
-.wallet .menu h3 {
-  margin: 8px 0 16px;
+.walletHeading,
+.walletHeading h2,
+.walletActions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
-.wallet .menu button {
-  width: 100%;
+.walletHeading {
+  justify-content: space-between;
+}
+.walletHeading h2 {
+  font-size: 1.25rem;
+}
+.walletHeading button {
+  width: 44px;
+  padding: 0;
+}
+.walletBalance {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 28px 10px 22px;
+  text-align: center;
+}
+.walletBalance strong {
+  font-size: clamp(1.35rem, 5vw, 1.85rem);
+  letter-spacing: -0.05em;
+}
+.walletBalance button {
+  background: var(--raised);
+  min-height: 36px;
+  text-transform: none;
+}
+.walletActions {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  display: grid;
+  gap: 2px;
+}
+.walletActions :is(button, a) {
   justify-content: flex-start;
+  border: 0;
+  border-radius: 10px;
+  text-decoration: none;
+}
+.walletError {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  background: var(--surface);
+  border-color: var(--line);
+}
+.walletDialog[open] + .walletError {
+  display: none;
 }
 main {
   flex: 1;
@@ -331,7 +388,7 @@ aside h2 {
   .tools {
     gap: 8px;
   }
-  .wallet .btn {
+  .wallet > .btn {
     padding-inline: 14px;
   }
 }
@@ -420,16 +477,14 @@ aside h2 {
     width: 32px;
     min-height: 32px;
   }
-  .wallet .btn {
+  .wallet > .btn {
     font-size: 0;
     gap: 0;
     width: 42px;
     min-height: 42px;
     padding: 0;
   }
-  .wallet details .btn {
-    outline: 2px solid #4a9e5c;
-  }
+
   nav {
     font-size: 0.65rem;
     gap: 24px;
@@ -480,10 +535,6 @@ aside h2 {
   }
 }
 
-.wallet .menu {
-  max-height: 78dvh;
-  overflow-y: auto;
-}
 .wallet-profile {
   display: grid;
   gap: 8px;
@@ -515,10 +566,37 @@ select {
 .panel small {
   overflow-wrap: anywhere;
 }
-.reports { padding-block: 2rem; overflow-wrap:anywhere }
-.reports :is(h2,form,table,p) {margin-block:1rem}
-.testbanner {position:sticky;top:0;display:block;padding:1rem;background:#203745;color:white;z-index:2}
-.reports table {width:100%;text-align:left;border-collapse:collapse}
-.reports :is(td,th) {border-bottom:1px solid var(--line);padding:.55rem}
-.reports :is(input,select,button,textarea) {padding:.6rem;border:1px solid var(--line);border-radius:.5rem;max-width:100%}
-.reports button {cursor:pointer}
+.reports {
+  padding-block: 2rem;
+  overflow-wrap: anywhere;
+}
+.reports :is(h2, form, table, p) {
+  margin-block: 1rem;
+}
+.testbanner {
+  position: sticky;
+  top: 0;
+  display: block;
+  padding: 1rem;
+  background: #203745;
+  color: white;
+  z-index: 2;
+}
+.reports table {
+  width: 100%;
+  text-align: left;
+  border-collapse: collapse;
+}
+.reports :is(td, th) {
+  border-bottom: 1px solid var(--line);
+  padding: 0.55rem;
+}
+.reports :is(input, select, button, textarea) {
+  padding: 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  max-width: 100%;
+}
+.reports button {
+  cursor: pointer;
+}
