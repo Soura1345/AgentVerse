@@ -121,6 +121,11 @@ def cleanup(db, now=None):
         "DELETE FROM order_limits WHERE scope LIKE ? AND bucket<?",
         ("upload:%", now // 60 - 1440),
     )
+    db.execute("DELETE FROM lab_runs WHERE started<?", (now - 30 * 86400,))
+    db.execute(
+        "DELETE FROM order_limits WHERE scope LIKE ? AND bucket<?",
+        ("lab:%", now // 86400 - 30),
+    )
     db.execute("DELETE FROM email_settings WHERE verified=0 AND expires<=?", (now,))
     db.execute("DELETE FROM download_grants WHERE expires_at<=?", (now,))
     db.execute("DELETE FROM auth_challenges WHERE expires_at<=?", (now,))

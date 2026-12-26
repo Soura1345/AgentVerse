@@ -7,16 +7,18 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app import (
-    operations,
-    support,
-    trust,
-    reports,
-    dashboard,
-    document_agent,
     auth,
     catalog,
+    dashboard,
+    document_agent,
     jobs,
+    lab,
+    operations,
     orders,
+    reports,
+    support,
+    trust,
+    workspace,
 )
 from app.uploads import BodyLimit
 
@@ -60,38 +62,44 @@ app.add_middleware(
         "https://127.0.0.1:3001",
     ],
     allow_credentials=True,
-    allow_methods=["GET", "POST", "PUT", "DELETE"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     allow_headers=["*"],
 )
 
 
 @app.middleware("http")
 async def session_guard(request: Request, call_next):
-    auth_path = request.url.path.startswith(("/auth/", "/api/auth/"))
-    if auth_path and (os.getenv("VERCEL") or os.getenv("APP_ENV") == "production"):
-        if request.url.scheme != "https" and not (
+    path = request.url.path.removeprefix("/api")
+    if (
+        path.startswith("/auth/")
+        and (os.getenv("VERCEL") or os.getenv("APP_ENV") == "production")
+        and request.url.scheme != "https"
+        and not (
             os.getenv("VERCEL") and request.headers.get("x-forwarded-proto") == "https"
-        ):
-            return JSONResponse({"detail": "HTTPS required."}, status_code=403)
+        )
+    ):
+        return JSONResponse({"detail": "HTTPS required."}, status_code=403)
     if (
         request.method not in {"HEAD", "GET", "OPTIONS"}
         and auth.COOKIE in request.cookies
+    ) and request.headers.get("origin") != "https://" + os.getenv(
+        "SEP10_WEB_AUTH_DOMAIN", ""
     ):
-        if request.headers.get("origin") != "https://" + os.getenv(
-            "SEP10_WEB_AUTH_DOMAIN", ""
-        ):
-            return JSONResponse({"detail": "Invalid request origin."}, status_code=403)
+        return JSONResponse({"detail": "Invalid request origin."}, status_code=403)
     response = await call_next(request)
-    if auth_path or request.url.path.startswith(
+    if path.startswith(
         (
+            "/auth/",
             "/network",
-            "/api/network",
+            "/agents",
             "/community",
-            "/api/community",
             "/orders",
-            "/api/orders",
             "/studio",
-            "/api/studio",
+            "/preferences",
+            "/dashboard/",
+            "/workflows",
+            "/workflow-runs",
+            "/playground/",
         )
     ):
         response.headers["Cache-Control"] = "no-store"
@@ -99,6 +107,9 @@ async def session_guard(request: Request, call_next):
 
 
 app.get("/.well-known/stellar.toml", include_in_schema=False)(auth.metadata)
+for feature in (workspace, lab):
+    app.include_router(feature.router)
+    app.include_router(feature.router, prefix="/api", include_in_schema=False)
 app.include_router(support.router)
 app.include_router(support.router, prefix="/api", include_in_schema=False)
 app.include_router(trust.router)
