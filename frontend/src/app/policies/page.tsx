@@ -2,8 +2,8 @@ import Link from "next/link";
 
 export default function Policies() {
   return (
-    <main className="wrap">
-      <Link href="/">← Marketplace</Link>
+    <section className="guide">
+      <Link href="/marketplace">← Marketplace</Link>
       <h1>Marketplace policies</h1>
       <h2>Privacy and deletion</h2>
       <p>
@@ -20,6 +20,19 @@ export default function Policies() {
         wallet addresses, order IDs, prices and settlement records for
         accounting. Public Testnet transactions cannot be erased by this
         service.
+      </p>
+      <h2>Playground and workflows</h2>
+      <p>
+        Use only non-confidential sample data. The service saves workflow names
+        and steps until you delete them. Run records include step names, timing,
+        status and size counts for 30 days. Inputs and results are processed in
+        memory and excluded from run history. If you enable Document AI for a
+        run, its input and your question go to Gemini.
+      </p>
+      <p>
+        Demo access relies on a key in this browser. Clearing browser storage
+        removes your access to saved demo workflows. Delete them first if you
+        want to remove them from the service.
       </p>
       <h2>Viewer, reviews and support</h2>
       <p>
@@ -61,6 +74,6 @@ export default function Policies() {
         material, abuse of capacity or attempts to bypass controls. Use only
         your own wallet. Never share its seed.
       </p>
-    </main>
+    </section>
   );
 }
