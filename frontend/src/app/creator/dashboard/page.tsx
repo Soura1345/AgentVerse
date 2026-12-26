@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { request } from "../../tasks";
+import { request } from "@/services/api";
 type Report = {
   totals: Record<string, string>;
   unverified: number;
@@ -27,7 +27,19 @@ const utc = (s: number) =>
   new Date(s * 1000).toISOString().slice(0, 16).replace("T", " ");
 const rate = (n: number, total: number) =>
   total ? ((100 * n) / total).toFixed(1) + "%" : "—";
+import { useAccount } from "../../shell";
 export default function Dashboard() {
+  const { wallet } = useAccount();
+  return wallet ? (
+    <ReportView key={wallet} />
+  ) : (
+    <section>
+      <h1>Creator dashboard</h1>
+      <p>Connect and sign in with your creator wallet to view your report.</p>
+    </section>
+  );
+}
+function ReportView() {
   const [query, setQuery] = useState("");
   const [data, set] = useState<Report>();
   const [error, fail] = useState("");
@@ -45,11 +57,11 @@ export default function Dashboard() {
     };
   }, [query]);
   return (
-    <main className="wrap reports">
+    <section className="reports">
       <strong className="testbanner">
         Stellar Testnet · Simulated value only
       </strong>
-      <Link href="/#creator">← Creator studio</Link>
+      <Link href="/creator">← Creator studio</Link>
       <h1>Creator dashboard</h1>
       <form
         className="row"
@@ -143,6 +155,6 @@ export default function Dashboard() {
           ))}
         </>
       )}
-    </main>
+    </section>
   );
 }
