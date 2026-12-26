@@ -1,8 +1,9 @@
+import Link from "next/link";
 import {label} from "./network";
 import { Report } from "./support";
 import { useEffect, useState } from "react";
 import { publish, registry } from "./registry";
-import { request, price } from "./tasks";
+import { request, price } from "@/services/api";
 
 type Draft = {
   agent: number;
@@ -81,7 +82,7 @@ export function Creator({ owner }: { owner: string }) {
     <section>
       <h1>Creator studio</h1>
       <p>Publisher · {owner}</p>
-      <a href="/creator/dashboard">Open creator dashboard →</a>
+      <Link href="/creator/dashboard">Open creator dashboard →</Link>
       <div className="split">
         <form
           className="panel"

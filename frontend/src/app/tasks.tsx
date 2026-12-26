@@ -1,6 +1,11 @@
+"use client";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { request, price, type Listing } from "@/services/api";
+import { call, historyFor, key, type Task } from "@/services/orders";
 import { Report } from "./support";
 import { ReviewForm } from "./community";
-import { ReportTools, type Stats } from "./report-tools";
+import { ReportTools } from "./report-tools";
 import { currentSession } from "./auth-client";
 import {
   settleOnce,
@@ -15,101 +20,6 @@ import { ArrowRight, ShieldCheck, Upload, RefreshCw } from "lucide-react";
 import { chain, label } from "./network";
 import { registry, escrow, escrowV2 } from "./registry";
 
-const api = registry
-  ? "/api"
-  : process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") || "/api";
-export type Listing = {
-  verified?: boolean;
-  reviews?: number;
-  rating?: number;
-  seconds?: number;
-  agent: number;
-  revision: number;
-  description: string;
-  category: string;
-  sample: string;
-  template: "csv" | "pdf" | "resume" | "code" | "research";
-  max_items: number;
-  name: string;
-  amount: string;
-  active: boolean;
-  registry: string;
-  escrow: string;
-  owner: string;
-};
-type Task = Omit<Listing, "active"> & {
-  buyer: string;
-  network: string;
-  id: string;
-  status: string;
-  answer: string;
-  pages?: number[];
-  structured?: Stats;
-  filename: string;
-  error: string;
-  refund_at: number;
-  expired: boolean;
-  registry_version: number;
-  deadline: number;
-  payment: string;
-  execution: string;
-  attempt: number;
-  transactions: {
-    action: string;
-    tx_hash: string;
-    confirmation: string;
-    ledger?: number;
-  }[];
-};
-export function price(amount: string) {
-  const digits = amount.padStart(8, "0");
-  return (
-    digits.slice(0, -7) +
-    ("." + digits.slice(-7)).replace(/0+$/, "").replace(/\.$/, "") +
-    " XLM"
-  );
-}
-export async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  if (registry && init?.method === "POST") {
-    const session = await currentSession();
-    if (!session) throw Error("Sign in from the wallet menu.");
-    init.headers = { ...init.headers, "X-CSRF-Token": session.csrf };
-  }
-  const unavailable = process.env.NEXT_PUBLIC_API_URL
-    ? "Check the configured API address and connection."
-    : "The marketplace API is unavailable. Please retry shortly.";
-  const response = await fetch(api + path, init).catch(() => {
-    throw Error(unavailable);
-  });
-  const data = await response.json().catch(() => {
-    throw Error(unavailable);
-  });
-  if (!response.ok)
-    throw Error(
-      typeof data.detail === "string"
-        ? data.detail
-        : "Check your order details.",
-    );
-  return data;
-}
-export async function catalog() {
-  const items = await request<Listing[]>("/agents");
-  if (
-    items.some(
-      (i) =>
-        i.registry !== (registry || "") ||
-        i.escrow !== (escrowV2 || registry || ""),
-    )
-  )
-    throw Error("Configure the same registry on both servers.");
-  return items;
-}
-function key(wallet: string) {
-  return "av-orders-" + (registry ? registry + "-" + wallet : "demo");
-}
-function historyFor(wallet: string): string[] {
-  return JSON.parse(localStorage.getItem(key(wallet)) || "[]");
-}
 export function Hire({
   listing,
   wallet,
@@ -119,6 +29,7 @@ export function Hire({
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const router = useRouter();
   const pdf = listing.template === "pdf";
   const plain = !pdf && listing.template !== "csv";
   async function create(form: HTMLFormElement) {
@@ -143,16 +54,15 @@ export function Hire({
           key(wallet),
           JSON.stringify([secret, ...historyFor(wallet)]),
         );
-      location.hash = "workspace";
+      router.push("/dashboard/tasks");
     } catch (e) {
       setError(actionError(e));
-    } finally {
       setBusy(false);
     }
   }
   return (
     <section>
-      <a href="#market">← Marketplace</a>
+      <Link href="/marketplace">← Marketplace</Link>
       <h1>Hire {listing.name}</h1>
       <div className="split">
         <form
@@ -240,7 +150,7 @@ export function Hire({
           <p>{listing.description}</p>
           <p>
             Input · {listing.template.toUpperCase()} · up to {listing.max_items}{" "}
-            {pdf ? "pages" : "rows"}
+            {pdf ? "pages" : plain ? "lines" : "rows"}
           </p>
           <p>Example result · {listing.sample}</p>
           <p>
@@ -259,17 +169,6 @@ export function Hire({
       </div>
     </section>
   );
-}
-function call(secret: string, action: string) {
-  if (registry)
-    return request<Task>(
-      "/orders/" + secret + (action === "status" ? "" : "/" + action),
-      action === "status" ? undefined : { method: "POST" },
-    );
-  return request<Task>("/orders/" + action, {
-    method: "POST",
-    headers: { Authorization: "Bearer " + secret },
-  });
 }
 function TaskCard({ secret, wallet }: { secret: string; wallet: string }) {
   const [task, setTask] = useState<Task>();
@@ -585,16 +484,28 @@ function TaskCard({ secret, wallet }: { secret: string; wallet: string }) {
   );
 }
 export function Dashboard({ wallet }: { wallet: string }) {
-  const [keys, setKeys] = useState<string[]>(() =>
-    registry ? [] : historyFor(wallet),
-  );
+  const [keys, setKeys] = useState<string[]>([]);
   const [offset, setOffset] = useState(0);
   const [filter, setFilter] = useState("");
   const [more, setMore] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [error, setError] = useState("");
   useEffect(() => {
-    if (!registry || !wallet) return;
+    if (!registry) {
+      let live = true;
+      Promise.resolve()
+        .then(() => historyFor(wallet))
+        .then((items) => {
+          if (live) setKeys(items);
+        })
+        .catch(() => {
+          if (live) setError("Cannot read saved tasks in this browser.");
+        });
+      return () => {
+        live = false;
+      };
+    }
+    if (!wallet) return;
     let active = true;
     async function loadPage() {
       const session = await currentSession();
@@ -702,9 +613,9 @@ export function Dashboard({ wallet }: { wallet: string }) {
       ) : (
         <p>Hire an agent to create your first task.</p>
       )}
-      <a href="#market" className="secondary">
+      <Link href="/marketplace" className="secondary">
         Browse agents <ArrowRight />
-      </a>
+      </Link>
     </section>
   );
 }

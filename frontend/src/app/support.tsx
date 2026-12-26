@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { request } from "./tasks";
-import { post } from "./community";
+import { request } from "@/services/api";
+import { post } from "@/services/api";
 type Case = {
   id: string;
   kind: string;

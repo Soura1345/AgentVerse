@@ -1,0 +1,408 @@
+.footlinks,
+.workspace nav a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.footlinks {
+  flex-wrap: wrap;
+  gap: 18px;
+}
+.footlinks a,
+.workspace a,
+.shelf a,
+.card h3 a {
+  text-decoration: none;
+}
+.footlinks a:hover,
+.shelf a:hover,
+.card h3 a:hover,
+.workspace p a {
+  text-decoration: underline;
+}
+.intro,
+.shelf {
+  margin-top: 28px;
+}
+.shelf {
+  margin-bottom: 20px;
+}
+.shelf a {
+  font-size: 0.92rem;
+}
+.marketSearch .search {
+  margin: 0;
+}
+.steps {
+  margin: 64px 0;
+  border-top: 1px solid var(--line);
+}
+.steps .grid3 {
+  margin-top: 28px;
+  gap: 32px;
+}
+.steps h3,
+.pitch p {
+  margin: 12px 0;
+}
+.pitch {
+  padding: 32px;
+}
+.guide {
+  max-width: 760px;
+}
+.guide h2 {
+  margin: 32px 0 14px;
+}
+.guide p {
+  margin: 14px 0;
+  line-height: 1.7;
+}
+.guide details,
+.record {
+  padding: 18px 0;
+  border-block: 1px solid var(--line);
+  margin-top: -1px;
+}
+.guide summary {
+  font-size: 1.1rem;
+}
+summary {
+  cursor: pointer;
+}
+.workspace {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  gap: 6%;
+  padding-top: 52px;
+}
+.workspace aside {
+  padding-top: 6px;
+}
+.workspace nav {
+  display: grid;
+  justify-content: stretch;
+  gap: 6px;
+  margin-top: 20px;
+}
+.workspace nav a {
+  padding: 14px;
+  border-radius: 10px;
+}
+.workspace nav a:hover,
+.workspace nav a[aria-current] {
+  background: var(--raised);
+}
+.workspace nav [aria-current]::before {
+  display: none;
+}
+.workspace .wallet-profile {
+  max-width: 460px;
+}
+.workspace .wallet-profile button {
+  background: var(--ink);
+  color: var(--bg);
+}
+.record .row + .row {
+  margin-top: 10px;
+}
+.record h3 {
+  font-size: 1.2rem;
+}
+.reports {
+  overflow-x: auto;
+  min-width: 0;
+}
+.reports input[type="checkbox"] {
+  display: inline-block;
+  width: auto;
+  margin: 0;
+}
+.directory details.panel {
+  padding-block: 18px;
+}
+.directory .reports summary {
+  font-size: 0.95rem;
+}
+.workspace > div,
+.workspace aside,
+.split > * {
+  min-width: 0;
+}
+@media (max-width: 1000px) {
+  header nav {
+    order: 3;
+    width: 100%;
+    justify-content: center;
+  }
+  header .row {
+    padding-top: 14px;
+  }
+}
+@media (max-width: 800px) {
+  .workspace {
+    display: block;
+    padding-top: 20px;
+  }
+  .workspace aside > small {
+    display: none;
+  }
+  .workspace nav {
+    display: flex;
+    flex-wrap: wrap;
+    margin: 0 0 28px;
+    justify-content: flex-start;
+  }
+  .workspace nav a {
+    padding: 9px;
+    gap: 6px;
+  }
+}
+@media (max-width: 620px) {
+  header nav {
+    gap: 6px;
+    justify-content: space-between;
+    flex-wrap: wrap;
+  }
+  .intro {
+    gap: 8px;
+  }
+  .intro a {
+    padding-inline: 12px;
+  }
+  .steps {
+    margin: 36px 0;
+  }
+  .pitch {
+    padding: 22px;
+  }
+  .hero .signal {
+    height: 36%;
+    top: 10%;
+  }
+  .reports table {
+    min-width: 480px;
+  }
+}
+
+.app[data-motion="reduced"] * {
+  transition: none !important;
+  animation: none !important;
+  scroll-behavior: auto !important;
+}
+.app .check {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 16px 0;
+}
+.check input {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  margin: 0;
+  accent-color: var(--ink);
+}
+.stats {
+  display: grid;
+  gap: 14px;
+  margin: 26px 0;
+}
+.stats a {
+  text-decoration: underline;
+}
+.meter {
+  height: 8px;
+  border-radius: 8px;
+  display: flex;
+  gap: 0;
+  overflow: hidden;
+  background: var(--line);
+}
+.meter span {
+  background: light-dark(#16774a, #68d19e);
+}
+.meter span:nth-child(2) {
+  background: #d59e37;
+}
+.meter span:nth-child(3) {
+  background: #d71921;
+}
+.labTitle {
+  margin: 14px 0 22px;
+}
+.labGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  gap: 32px;
+  margin-top: 32px;
+  align-items: start;
+}
+.labGrid > * {
+  min-width: 0;
+}
+.agentMenu,
+.runner,
+.builder,
+.pipeline,
+.outputs,
+.node {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.agentMenu button {
+  display: grid;
+  justify-content: start;
+  text-align: left;
+  gap: 6px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 20px;
+  font: inherit;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.agentMenu button strong {
+  font-size: 1.2rem;
+  font-weight: 500;
+  letter-spacing: -0.03em;
+}
+.agentMenu button span,
+.runner p,
+.builder p,
+.runHistory p {
+  font-size: 0.94rem;
+}
+.agentMenu button[aria-pressed="true"] strong::before {
+  content: "";
+  display: inline-block;
+  vertical-align: middle;
+  width: 8px;
+  height: 8px;
+  margin-right: 10px;
+  background: #d71921;
+  border-radius: 50%;
+}
+.labGrid fieldset {
+  margin: 0;
+}
+.runner {
+  grid-template-columns: minmax(0, 1fr);
+}
+.runner :is(textarea, input) {
+  margin: 0;
+}
+.runner textarea {
+  resize: vertical;
+}
+.runner button:not(.btn),
+.runner a {
+  justify-self: start;
+}
+.runner label input {
+  margin-top: 8px;
+}
+.runner input[type="file"] {
+  font-size: 0.78rem;
+}
+.pipeline {
+  border-radius: 10px;
+  padding: 16px;
+  background: radial-gradient(var(--line) 1px, transparent 1px) 0 0/13px 13px;
+  gap: 25px;
+}
+.node {
+  position: relative;
+  align-items: center;
+  grid-template-columns: auto auto minmax(0, 1fr) repeat(3, auto);
+  gap: 6px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px;
+  background: var(--surface);
+  cursor: grab;
+}
+.node + .node::before {
+  content: "↓";
+  position: absolute;
+  top: -26px;
+  left: 50%;
+  font-family: var(--mono);
+}
+.node button {
+  padding: 4px;
+  min-height: 32px;
+}
+.node button svg {
+  width: 16px;
+}
+.presets {
+  margin-top: 28px;
+}
+.presets select {
+  max-width: 200px;
+  margin-left: 10px;
+}
+.runHistory {
+  margin-top: 50px;
+  border-top: 1px solid var(--line);
+  padding-top: 30px;
+}
+.runHistory p,
+.outputs details {
+  margin: 12px 0;
+}
+@media (max-width: 1120px) {
+  header nav {
+    order: 3;
+    width: 100%;
+    justify-content: center;
+  }
+  header .row {
+    padding-top: 14px;
+  }
+}
+@media (max-width: 900px) {
+  .labGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .agentMenu {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 620px) {
+  header nav {
+    display: grid;
+    grid-template-columns: repeat(3, auto);
+    justify-content: space-around;
+    gap: 0 16px;
+  }
+  header nav a {
+    padding: 8px 0;
+  }
+  .agentMenu button,
+  .builder.panel,
+  .runner.panel {
+    padding: 14px;
+  }
+  .agentMenu button span {
+    font-size: 0.82rem;
+  }
+  .agentMenu button strong {
+    font-size: 1rem;
+  }
+  .pipeline {
+    padding: 8px;
+  }
+  .node {
+    gap: 3px;
+    font-size: 0.9rem;
+  }
+  .node > small {
+    display: none;
+  }
+  .node {
+    grid-template-columns: auto minmax(0, 1fr) repeat(3, auto);
+  }
+}

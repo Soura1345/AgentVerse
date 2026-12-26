@@ -1,6 +1,6 @@
 import Image from "next/image";
 import { useState } from "react";
-import { request } from "./tasks";
+import { request } from "@/services/api";
 import { registry } from "./registry";
 export type Stats = {
   rows: number;

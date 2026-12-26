@@ -1,5 +1,7 @@
 import "./globals.css";
 import "./market.css";
+import "./site.css";
+import Shell from "./shell";
 export const metadata = {
   title: "AgentVerse | Stellar AI marketplace",
   description:
@@ -13,7 +15,9 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body>
+        <Shell>{children}</Shell>
+      </body>
     </html>
   );
 }

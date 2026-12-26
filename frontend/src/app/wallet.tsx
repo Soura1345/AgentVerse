@@ -41,9 +41,10 @@ export async function initializeWalletKit() {
 export default function WalletControl({
   address,
   setAddress,
-  onIdentity,
+  session, setSession,
 }: {
-  onIdentity: (value:string)=>void;
+  session: Session | null;
+  setSession: React.Dispatch<React.SetStateAction<Session | null>>;
   address: string;
   setAddress: (value: string) => void;
 }) {
@@ -56,10 +57,10 @@ export default function WalletControl({
   const [refresh, setRefresh] = useState(0);
 
   const menu = useRef<HTMLDetailsElement>(null);
-  const [session, setSession] = useState<Session | null>(null);
+
   const identity = session?.account === address ? session : null;
 
-  useEffect(() => onIdentity(identity?.account ?? ""), [identity, onIdentity]);
+
 
   async function authenticate() {
     setLoading(true);
@@ -175,7 +176,7 @@ export default function WalletControl({
       active = false;
       unsubscribe?.();
     };
-  }, [setAddress]);
+  }, [setAddress, setSession]);
 
   // Check live wallet changes on focus and adapters that do not emit events.
   useEffect(() => {
@@ -205,7 +206,7 @@ export default function WalletControl({
       window.clearInterval(interval);
       window.removeEventListener("focus", refresh);
     };
-  }, [identity]);
+  }, [identity, setSession]);
 
   // Fetch XLM balance
   useEffect(() => {
