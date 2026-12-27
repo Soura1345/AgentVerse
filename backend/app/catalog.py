@@ -283,6 +283,10 @@ def preview(
     with database(orders.DB) as db:
         uploads.budget(db, request, owner)
     data, result = validate(file, template, max_items)
+    # These previews only compare bounded, validated text. They never execute
+    # uploaded code or fetch remote data, so no parser subprocess is needed.
+    if template in ("resume", "code"):
+        return {"preview": templates.run(data, template)["text"][:1000]}
     if template in templates.TEXT:
         return {"preview": uploads.parse(data, template)["text"][:1000]}
     return {
