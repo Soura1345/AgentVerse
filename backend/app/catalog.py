@@ -283,12 +283,10 @@ def preview(
     with database(orders.DB) as db:
         uploads.budget(db, request, owner)
     data, result = validate(file, template, max_items)
-    # These previews only compare bounded, validated text. They never execute
-    # uploaded code or fetch remote data, so no parser subprocess is needed.
-    if template in ("resume", "code"):
-        return {"preview": templates.run(data, template)["text"][:1000]}
+    # Text is already bounded and validated. Research only reads fixed RFCs
+    # and matches the query locally, without launching a parser subprocess.
     if template in templates.TEXT:
-        return {"preview": uploads.parse(data, template)["text"][:1000]}
+        return {"preview": templates.run(data, template, preview=True)["text"][:1000]}
     return {
         "preview": (result["pages"][0] if template == "pdf" else result["text"])[:1000]
     }

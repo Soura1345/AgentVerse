@@ -1,6 +1,9 @@
 """Text-only templates. No source execution or user-selected network destinations."""
 
 import re
+import time
+
+import httpx
 from fastapi import HTTPException
 
 TEXT = ("resume", "code", "research")
@@ -55,21 +58,24 @@ def terms(text):
 
 
 def retrieve(url):
-    import httpx
-
+    deadline = time.monotonic() + 3
     chunks = bytearray()
     with httpx.stream(
         "GET", url, timeout=3, follow_redirects=False, trust_env=False
     ) as response:
         response.raise_for_status()
-        for chunk in response.iter_bytes(8192):
+        for chunk in response.iter_bytes():
+            if time.monotonic() > deadline:
+                raise TimeoutError
             chunks.extend(chunk)
             if len(chunks) > 100000:
                 raise ValueError
+    if not chunks.strip():
+        raise ValueError
     return chunks.decode()
 
 
-def run(data, kind):
+def run(data, kind, *, preview=False):
     text = validate(data, kind)
     lines = []
     if kind == "resume":
@@ -94,10 +100,16 @@ def run(data, kind):
         fallback = "No matching lint rules. Manual review still required."
     else:
         query = terms(text)
+        unavailable = False
         for url in SOURCES:
+            try:
+                source = retrieve(url)
+            except (httpx.HTTPError, OSError, ValueError):
+                unavailable = True
+                continue
             paragraphs = [
                 " ".join(p.split())
-                for p in retrieve(url).split("\n\n")
+                for p in source.split("\n\n")
                 if 40 < len(p) < 900
             ]
             matches = sorted(
@@ -105,5 +117,11 @@ def run(data, kind):
             )
             if matches and matches[0][0]:
                 lines.append(matches[0][1] + "\n" + url)
+        if unavailable:
+            if not preview or not lines:
+                raise HTTPException(
+                    503, "Research AI could not load the RFC standards. Please retry shortly."
+                )
+            lines.insert(0, "Partial preview: one RFC source was unavailable.")
         fallback = "No matching evidence in the permitted RFC collection."
     return dict(version=1, lines=lines[:50], text="\n".join(lines[:50]) or fallback)
