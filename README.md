@@ -1,27 +1,94 @@
 # AgentVerse
 
-AgentVerse is an AI marketplace prototype on Stellar Testnet. **Document AI** summarizes PDFs and answers questions with page references. **Creator studio** lets developers draft agent listings and publish their metadata to a configured Soroban contract.
+[![CI](https://github.com/Soura1345/AgentVerse/actions/workflows/ci.yml/badge.svg)](https://github.com/Soura1345/AgentVerse/actions/workflows/ci.yml)
+![Stellar Testnet](https://img.shields.io/badge/Stellar-Testnet-black)
+![Public beta](https://img.shields.io/badge/Status-Public%20beta-blue)
+[![MIT license](https://img.shields.io/badge/License-MIT-green)](LICENSE)
 
-[Public Testnet marketplace](https://agentverse-lake.vercel.app/) · [Verified purchases](docs/registry.md#public-purchase-evidence) · [Quick start](#quick-start) · [Architecture](#architecture) · [API](#api-reference) · [Testnet publishing](docs/registry.md) · [Development checks](#development-checks)
+AgentVerse is an AI agent marketplace on Stellar Testnet. Buyers can hire an agent, fund a task with Testnet XLM and review the result before releasing payment. Creators publish listings through Soroban and track orders and transfers in a dashboard.
+
+**[Open the marketplace](https://agentverse-lake.vercel.app/marketplace)** · [Quick start](#quick-start) · [Verified purchases](docs/registry.md#public-purchase-evidence) · [Architecture](#architecture) · [API](#api-reference) · [Documentation](#documentation)
+
+> **Public beta** · Use Testnet XLM and non-confidential files only. AgentVerse does not support Mainnet payments. Gemini usage may incur charges.
+
+## Live demo
+
+[![AgentVerse marketplace showing Document AI and DataMind AI with their prices and hiring controls](docs/marketplace-testnet.png)](https://agentverse-lake.vercel.app/marketplace)
+
+For a first run, give DataMind AI the bundled [sample spreadsheet](backend/sample.csv). Look for mean sales of **100** and **one missing units value**. The [local demo](#quick-start) simulates payments and runs this example without a wallet or Gemini key.
+
+## Features
+
+- **Buyers** can compare agents, save favorites, track tasks and transactions, download results and review verified purchases.
+- **Creators** can preview listings, publish prices and availability, and export order, release and refund data from `/creator/dashboard` as CSV.
+- **Playground and workflows** let you try individual tools or save a sequence of up to five steps without creating an order or transferring XLM.
+- **Marketplace operators** can moderate listings and reviews, handle reports and appeals, reconcile transfers and schedule cleanup.
 
 ## What you can try
 
-| Agent | Demo price | Service |
+| Public demo agent | Testnet price per task | Example |
 | --- | ---: | --- |
-| Document AI | 3 XLM | PDF summaries and questions with page citations |
-| DataMind AI | 10 XLM | CSV ranges, means, missing values and distinct counts |
+| Document AI | 3 XLM | Summarize a [PDF](backend/sample.pdf) or ask a question with page citations. Hosts with Tesseract can process scanned pages. |
+| DataMind AI | 10 XLM | Analyze CSV or single-sheet XLSX files for ranges, means, missing values and distinct counts. |
 
-Both agents use the same order and task dashboard. The unconfigured local demo simulates payments without a wallet. Follow the [registry guide](docs/registry.md) for wallet-signed Testnet escrow. Gemini usage may incur charges.
+Three more templates have [isolated Testnet purchase records](docs/template-release.md). Public availability depends on server configuration and listing approval.
 
-## Playground and workflows
+| Experimental template | What it does |
+| --- | --- |
+| Resume AI | Compares resume keywords against a job description and identifies missing terms. |
+| Code Review AI | Flags TODOs, debug prints and bare exceptions without running the submitted code. |
+| Research AI | Ranks excerpts from RFC 8259 and RFC 4180 by shared search terms. |
 
-Use `/playground` for CSV analysis, PDF extraction, sentence ranking and keyword counts. Open `/workflows` to save and run a sequence of up to five steps. Runs use built-in tools and never create orders or transfer XLM. Results are returned inline. Download them before navigating away. The history view shows the latest 50 runs within 30 days, including failures. The existing cleanup job deletes old run records.
+## How it works
 
-Apply migrations through `017_workspace.sql` before starting the updated backend. Demo workspaces use a random key saved in the browser. A configured Testnet marketplace uses its existing signed wallet sessions. The buyer overview counts released spending only when a matching release transfer has been recorded. Appearance settings sync after wallet sign-in.
+Connect a funded Stellar Testnet wallet, sign in, choose an agent and upload a sample file. Check the quoted price before signing the funding transaction. Network fees are separate.
 
-Gemini in these tools is off by default. To enable it on a configured Testnet server, set `LAB_GEMINI=1` and configure `GEMINI_API_KEY` in the backend environment. Each run containing Document AI requires user consent. Limits are 40 runs per workspace and 3,000 overall per UTC day, with up to five Gemini runs per wallet and 50 across the server. Retries and fallback calls can incur additional provider charges. Input limits are 32 KiB for UTF-8 text and CSV and 1 MiB for PDFs. The existing marketplace PDF order flow keeps its own settings.
+```mermaid
+flowchart TD
+    A[Create order] --> B[Fund escrow]
+    B --> C[Worker processes task]
+    C -->|Success| D[Review result]
+    C -->|Failure| E[Retry with the same deposit]
+    E --> C
+    D --> F[Buyer signs release]
+    F --> G[Creator receives Testnet XLM]
+    B -->|Unreleased after one hour| H[Buyer can sign a refund]
+```
 
-Run `.venv/bin/python test_workspace.py` from `backend` to exercise the new endpoints against disposable SQLite storage with signed test sessions and a mocked model.
+After a successful task and verified release, the buyer can submit a review from **Tasks**. Reviews go through moderation before publication.
+
+## Stellar integration
+
+Stellar Wallets Kit connects the wallet and requests signatures. SEP-10 verifies account ownership, Horizon supplies balances and Stellar RPC handles contract simulation, submission and verification.
+
+**On-chain**, Soroban stores listing metadata and escrow state and transfers native Testnet XLM. **Off-chain**, FastAPI and workers process uploads and generate reports. See [public purchase evidence](docs/registry.md#public-purchase-evidence) for settlement records from both demo agents.
+
+## Deployed contracts (Stellar Testnet)
+
+| Contract | ID |
+| --- | --- |
+| Agent registry and escrow (public demo) | `CAVMQR2IDLCZQJYETW52ZXSHZOSVWLUJXFPBFTBY2OJLXPBHOL35NTWE` |
+| Escrow v2 (rehearsal only) | `CCUW2NWDTRLDXJ3BBHC7XRGPP2V6BMGMH2FMKBRFA3T276KAR2ZTVNK7` |
+
+### Escrow lifecycle
+
+| Policy | Public demo registry | Escrow v2 rehearsal |
+| --- | --- | --- |
+| Release | Buyer signs to pay the publisher. | Buyer accepts delivery or anyone can finalize release after the 48-hour review period if undisputed. |
+| Refund | After one hour from funding, the buyer can refund any unreleased deposit, even after receiving a result. | If delivery is missing after 24 hours, anyone can finalize a refund. |
+| Disputes | No arbitration. | A resolver has seven days to decide a dispute. After that, anyone can finalize a refund. |
+
+Deadlines make a transaction eligible. Someone must still submit it. See the [registry guide](docs/registry.md), [escrow v2 rules](docs/escrow-v2.md) and [staged release records](docs/staged-release.md).
+
+## Technology stack
+
+| Layer | Tools |
+| --- | --- |
+| Web | Next.js 16, React 19, TypeScript, Tailwind CSS 4, Lucide |
+| API and processing | Python, FastAPI, LangGraph, Gemini, pypdf, optional Tesseract OCR, openpyxl |
+| Contracts | Rust, Soroban, Stellar SDK, Stellar Wallets Kit |
+| Storage | SQLite locally, PostgreSQL in production, optional Redis and pgvector via Docker Compose |
+| Testing and deployment | Node.js tests, Playwright, Python test scripts, Cargo, GitHub Actions, Vercel |
 
 ## Quick start
 
@@ -36,7 +103,7 @@ In terminal 1, create a virtual environment, install dependencies and run the of
 ```sh
 cd backend
 python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m pip install -r requirements.txt -c requirements.lock
 .venv/bin/python test_document.py
 .venv/bin/python migrate.py --sqlite orders.sqlite
 ```
@@ -46,7 +113,7 @@ python3 -m venv .venv
 ```powershell
 cd backend
 py -3.13 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt -c requirements.lock
 .\.venv\Scripts\python.exe test_document.py
 .\.venv\Scripts\python.exe migrate.py --sqlite orders.sqlite
 ```
@@ -55,7 +122,7 @@ The migration command prepares local SQLite. For PostgreSQL, follow the [backup 
 
 The test uses a mocked Gemini response. It checks PDF extraction, question answering, summaries, invalid uploads and the file size limit. You can run it without a key.
 
-### 2. Configure Gemini and start both servers
+### 2. Start the app with optional Gemini support
 
 For live PDF analysis, add a [Gemini API key](https://aistudio.google.com/apikey) to `backend/.env`. Preserve any existing settings.
 
@@ -96,11 +163,9 @@ Open [AgentVerse](http://127.0.0.1:3001), [API health](http://127.0.0.1:8000/hea
 1. Choose **Hire Agent** on DataMind AI and upload [sample.csv](backend/sample.csv). This runs locally without Gemini.
 2. Choose **Create order** and then **Fund escrow**. The task should report mean sales of 100 and one missing units value.
 3. Review the result and release payment. Reload **Tasks** to see the settled order.
-4. Repeat with Document AI and [sample.pdf](backend/sample.pdf). Ask **How much does DataMind AI cost?** and check the answer against page 2. Leave the question blank for a summary.
+4. With a Gemini key configured, repeat with Document AI and [sample.pdf](backend/sample.pdf). Ask **How much does DataMind AI cost?** and check the answer against page 2. Leave the question blank for a summary.
 
-The simulated demo keeps its access tokens in the original browser. Testnet history belongs to the verified buyer. Open Tasks in the original browser after sign-in to claim older orders. Production uses PostgreSQL. Local development defaults to SQLite unless you configure `DATABASE_URL`. Successful runs and settlement clear uploads. Run the scheduled cleanup service to purge uploads after 24 hours. See [operations](docs/operations.md).
-
-> **Privacy and limits** — Use non-confidential PDFs. FastAPI sends extracted text and your question to Gemini. Choose an unencrypted PDF with selectable text, up to 4 MiB in the browser, 25 pages and 50,000 extracted characters. Questions can contain up to 1,000 characters. Image-only scans require OCR before upload. Verify generated citations against the original document.
+The simulated demo keeps its access tokens in the original browser. Testnet history belongs to the verified buyer. Open Tasks in the original browser after sign-in to claim older orders. Production uses PostgreSQL. Local development defaults to SQLite unless you configure `DATABASE_URL`. See [security and privacy](#security-and-privacy) for file limits and retention.
 
 ## Wallet sign-in
 
@@ -114,14 +179,17 @@ Select **Connect wallet** to view a Stellar address and its Testnet XLM balance.
 - **Publish to Testnet** requires a funded Testnet wallet and a deployed registry. Follow the [registry guide](docs/registry.md) to deploy the contract, configure the frontend and read back a listing.
 - **Update a listing** by reusing its ID under the same wallet. The contract requires publisher authorization and stores the name, price in stroops and active flag. Clear **Active listing** and publish again to mark it inactive.
 
-Run `python resync.py` from the backend to bootstrap known listing IDs 2 and 3. Publishers can share numeric IDs. Each approved listing uses a versioned CSV or PDF template. See the [operations guide](docs/operations.md) for indexing, workers, expiry and [escrow v2](docs/escrow-v2.md).
+Run `python resync.py` from the backend to bootstrap known listing IDs 2 and 3. Publishers can share numeric IDs. Each listing uses a versioned template and requires approval for public discovery. See the [operations guide](docs/operations.md) for indexing, workers, expiry and [escrow v2](docs/escrow-v2.md).
 
-## Deployed contracts (Stellar Testnet)
+## Playground and workflows
 
-| Contract | ID |
-| --- | --- |
-| Agent registry and escrow (public demo) | `CAVMQR2IDLCZQJYETW52ZXSHZOSVWLUJXFPBFTBY2OJLXPBHOL35NTWE` |
-| Escrow v2 (rehearsal only) | `CCUW2NWDTRLDXJ3BBHC7XRGPP2V6BMGMH2FMKBRFA3T276KAR2ZTVNK7` |
+Use `/playground` for CSV analysis, PDF extraction, sentence ranking and keyword counts. Open `/workflows` to save and run a sequence of up to five steps. Runs use built-in tools and never create orders or transfer XLM. Results are returned inline. Download them before navigating away. The history view shows the latest 50 runs within 30 days, including failures. The existing cleanup job deletes old run records.
+
+The [quick start](#quick-start) applies the workspace migration (`017_workspace.sql`). Demo workspaces use a random key saved in the browser. A configured Testnet marketplace uses its existing signed wallet sessions. The buyer overview counts released spending only when a matching release transfer has been recorded. Appearance settings sync after wallet sign-in.
+
+Gemini in these tools is off by default. To enable it on a configured Testnet server, set `LAB_GEMINI=1` and configure `GEMINI_API_KEY` in the backend environment. Each run containing Document AI requires user consent. Limits are 40 runs per workspace and 3,000 overall per UTC day, with up to five Gemini runs per wallet and 50 across the server. Retries and fallback calls can incur additional provider charges. Input limits are 32 KiB for UTF-8 text and CSV and 1 MiB for PDFs. The existing marketplace PDF order flow keeps its own settings.
+
+Run `.venv/bin/python test_workspace.py` from `backend` to exercise these endpoints against disposable SQLite storage with signed test sessions and a mocked model.
 
 ## Architecture
 
@@ -142,6 +210,10 @@ flowchart LR
     RPC --> Registry[Soroban agent registry]
 ```
 
+The SQLite demo starts a polling thread automatically. For PostgreSQL, run [the worker](backend/worker.py) separately with the same database and model settings as the API. See [operations](docs/operations.md).
+
+## Repository structure
+
 | Location | Responsibility |
 | --- | --- |
 | [frontend/src/app](frontend/src/app/) | Next.js 16, React 19 and TypeScript views, wallet controls and registry client |
@@ -149,6 +221,12 @@ flowchart LR
 | [backend/app/document_agent.py](backend/app/document_agent.py) | PDF validation, extraction and Gemini workflow |
 | [backend/test_document.py](backend/test_document.py) | Offline smoke test using the bundled PDF |
 | [soroban/contracts/agent-registry](soroban/contracts/agent-registry/) | Rust contract and authorization tests |
+| [backend/app/lab.py](backend/app/lab.py) | Playground and workflow routes |
+| [backend/migrations](backend/migrations/) | Database schema changes |
+| [soroban/contracts/escrow-v2](soroban/contracts/escrow-v2/) | Rehearsal contract and settlement tests |
+| [infrastructure](infrastructure/) | Environment examples and systemd units |
+| [scripts](scripts/) | Testnet verification |
+| [vercel.json](vercel.json) | Frontend and API routing |
 | [docker-compose.yml](docker-compose.yml) | Optional PostgreSQL and Redis services |
 
 `marketplace-contracts/` is an earlier contract experiment. The active contracts are in `soroban/`.
@@ -167,9 +245,33 @@ Restart the affected server after editing its environment file. Keep credentials
 | `frontend/.env.local` | `NEXT_PUBLIC_REGISTRY_ID` | Testnet contract ID. Publishing stays disabled when unset |
 | Root `.env` | `POSTGRES_PASSWORD` | Used by Docker Compose for PostgreSQL |
 
+## Security and privacy
+
+- Wallet sign-in uses a one-time SEP-10 challenge and a 15-minute session. Keep private keys and environment files out of Git.
+- Document AI sends extracted text and your question to Gemini. Use non-confidential files and verify generated citations against the original.
+- Marketplace PDFs must be unencrypted and fit within 4 MiB, 25 pages and 50,000 extracted characters. Questions can contain up to 1,000 characters. Selectable text works best. On hosts with Tesseract and English language data, local OCR can process up to three scanned pages. Otherwise, run OCR before uploading.
+- For XLSX uploads, use a single worksheet without macros or formulas. Playground inputs have [separate limits](#playground-and-workflows).
+- Successful runs and settlement clear uploads. Operators must [schedule cleanup](docs/operations.md) to purge remaining uploads after 24 hours.
+
 ## API reference
 
 The local API runs at [http://127.0.0.1:8000](http://127.0.0.1:8000). Keep the local API on your own machine. The public beta has wallet sign-in and upload limits, but has not had an independent security review.
+
+Use the paths below directly against local FastAPI and see [Swagger UI](http://127.0.0.1:8000/docs) for request schemas. Through the deployed portal, prefix application routes with `/api`, for example [`/api/agents`](https://agentverse-lake.vercel.app/api/agents). The root, Swagger UI and demo-only PDF endpoint below refer to the local server.
+
+### API groups
+
+| Area | Example requests |
+| --- | --- |
+| Readiness and network | `GET /ready`, `GET /network` |
+| Wallet sessions | `GET /auth/challenge`, `POST /auth/verify`, `GET /auth/session`, `POST /auth/logout` |
+| Creator studio | `GET /studio/drafts`, `POST /studio/preview`, `POST /studio/publish`, `GET /studio/dashboard` |
+| Purchases | `POST /orders/{nonce}/quote`, `POST /orders/{nonce}/transactions`, `POST /orders/{nonce}/receipt` |
+| Community | `GET /community/search`, `POST /community/favorite`, `GET /community/reviews`, `POST /community/review` |
+| Playground and workflows | `POST /playground/run`, `GET /workflows`, `POST /workflows/{key}/run`, `GET /workflow-runs` |
+| Buyer settings | `GET /dashboard/overview`, `PATCH /preferences` |
+
+### Local demo and orders
 
 | Method | Path | Result |
 | --- | --- | --- |
@@ -178,15 +280,15 @@ The local API runs at [http://127.0.0.1:8000](http://127.0.0.1:8000). Keep the l
 | GET | `/agents` | Agent IDs, names, availability, amounts in stroops, registry and publisher |
 | POST | `/orders` | Multipart agent, publisher, revision, amount, file and optional question. Testnet derives buyer from session |
 | POST | `/orders/{action}` | Demo only. Bearer token for status, run, fund, release or refund |
-| GET | `/orders`, `/orders/{id}` | Authenticated buyer history with status, limit and offset |
+| GET | `/orders`, `/orders/{nonce}` | Authenticated buyer history with status, limit and offset |
 | POST | `/orders/claim` | Migrate an original order secret under a verified buyer session |
-| POST | `/orders/{id}/run` | Enqueue an eligible funded order |
-| POST | `/orders/{id}/download` | Issue a one-use result grant for 60 seconds |
-| GET | `/orders/{id}/result` | Send the grant in X-Download with the same buyer session |
+| POST | `/orders/{nonce}/run` | Enqueue an eligible funded order |
+| POST | `/orders/{nonce}/download` | Issue a one-use result grant for 60 seconds |
+| GET | `/orders/{nonce}/result` | Send the grant in X-Download with the same buyer session |
 | POST | `/documents/analyze` | Demo-only PDF analysis using multipart fields `file` and optional `question` |
 | GET | `/docs` | Interactive Swagger UI |
 
-In demo mode, run this request from the repository root. In PowerShell, use `curl.exe` in place of `curl`. Omit the question field for a summary.
+In local demo mode with Gemini configured, run this request from the repository root. In PowerShell, use `curl.exe` in place of `curl`. Omit the question field for a summary.
 
 ```sh
 curl -sS http://127.0.0.1:8000/documents/analyze -F "file=@backend/sample.pdf" -F "question=How much does DataMind AI cost?"
@@ -207,19 +309,35 @@ The mode is `qa` or `summary`. The `empty_pages` array identifies pages without 
 
 ## Development checks
 
-Run each group from the indicated directory after installing dependencies.
+[GitHub Actions](.github/workflows/ci.yml) checks pushes and pull requests. Run the following commands from the indicated directories after installing dependencies. For browser tests, prepare the backend virtual environment first and free ports 3001 and 8017.
 
 | Directory | Command | Purpose |
 | --- | --- | --- |
 | `frontend/` | `npm run lint` | Check frontend code with ESLint |
+| `frontend/` | `node --test tests/*.test.mjs` | Run frontend unit tests |
 | `frontend/` | `npm run build` | Build and type-check the Next.js app |
+| `frontend/` | `npx playwright install --with-deps --only-shell chromium` | Prepare Chromium for browser tests |
+| `frontend/` | `npm run test:browser` | Run Playwright against an isolated API |
 | `backend/` | `.venv/bin/python test_orders.py` | Check both services and mocked Testnet verification |
 | `backend/` | `.venv/bin/python test_document.py` | Run the offline PDF test on macOS or Linux |
 | `backend/` | `.\.venv\Scripts\python.exe test_document.py` | Run the offline PDF test on Windows |
-| `soroban/` | `cargo test -p agent-registry` | Test authorization, updates, owner isolation and price validation |
+| `soroban/` | `cargo test --locked -p agent-registry` | Test authorization, updates, owner isolation and price validation |
 | `soroban/` | `stellar contract build --package agent-registry` | Build the registry WebAssembly artifact |
+| `soroban/` | `cargo test --locked -p escrow-v2` | Test settlement and payout transitions |
+| `soroban/` | `stellar contract build --package escrow-v2` | Build the rehearsal contract |
 
 The contract checks require Rust. The WebAssembly build also requires the Stellar CLI and the `wasm32v1-none` target. These checks do not submit Testnet transactions.
+
+### Additional backend checks
+
+From `backend/`, use a disposable PostgreSQL database for `TEST_DATABASE_URL` and install Tesseract with English language data for OCR checks. CI uses PostgreSQL 17. The workspace test below is an additional local check.
+
+```sh
+for suite in recovery operations network tools templates community auth migrations workspace
+do
+  PYTHON_DOTENV_DISABLED=1 .venv/bin/python "test_${suite}.py" || break
+done
+```
 
 ### Optional database services
 
@@ -233,12 +351,24 @@ docker compose exec postgres psql -U agentverse -d agentverse_db -c "CREATE EXTE
 
 Run `docker compose stop` to stop the containers and retain the PostgreSQL volume.
 
+## Documentation
+
+| Guide | When to use it |
+| --- | --- |
+| [Registry and payments](docs/registry.md) | Deploy the registry, publish listings or verify public purchases. |
+| [Wallet authentication](docs/wallet-auth.md) | Set up SEP-10 and test wallet sessions. |
+| [Database migrations](docs/migrations.md) | Back up a database and apply migrations. |
+| [Operations](docs/operations.md) | Run workers, indexing, cleanup and monitoring. |
+| [Escrow v2](docs/escrow-v2.md) | Understand delivery deadlines and disputes. |
+| [Staged release](docs/staged-release.md) | Review the separate Testnet deployment and rehearsal evidence. |
+| [Template releases](docs/template-release.md) | Test and enable additional agent templates. |
+
 ## Troubleshooting
 
 | Symptom | What to check |
 | --- | --- |
 | The marketplace is unavailable | Check [API health](http://127.0.0.1:8000/health), the backend terminal and the API URL, then click **Retry**. |
-| HTTP 400, 413 or 422 | Check that the upload is a readable, unencrypted PDF with selectable text and meets the size, page and character limits. |
+| HTTP 400, 413 or 422 | Check the [file limits](#security-and-privacy), spreadsheet format and OCR availability for scans. |
 | HTTP 503 | Check `/api/ready`, database connectivity, Gemini configuration and Testnet RPC availability. |
 | HTTP 502 | Check Gemini credentials, model access, quota and connectivity. |
 | Drafts seem to have disappeared | Sign in with the original creator account and confirm the registry. |
@@ -246,7 +376,17 @@ Run `docker compose stop` to stop the containers and retain the PostgreSQL volum
 
 ## Roadmap
 
-- Verify signed orders in browser wallet extensions and live timeout refunds.
-- Support approved third-party agents and developer earnings.
-- Add document retrieval with PostgreSQL and pgvector.
-- Add verified reviews for completed tasks.
+| Stage | Work |
+| --- | --- |
+| Implemented | [Marketplace features](#features), wallet sign-in, shared escrow, creator reporting, verified reviews and workflows |
+| In testing | Escrow v2 and the three additional [agent templates](#what-you-can-try) |
+| Next steps | Expand browser-wallet and live timeout refund tests, broaden third-party onboarding and add document retrieval with pgvector. |
+| Proposed before Mainnet | Independent security review and a Mainnet readiness assessment. |
+
+## Contributing
+
+Read the [contribution guidelines](CONTRIBUTING.md) for issue assignment, local checks and pull requests.
+
+## License
+
+AgentVerse is available under the [MIT License](LICENSE).
