@@ -151,6 +151,8 @@ flowchart LR
 | [soroban/contracts/agent-registry](soroban/contracts/agent-registry/) | Rust contract and authorization tests |
 | [docker-compose.yml](docker-compose.yml) | Optional PostgreSQL and Redis services |
 
+`marketplace-contracts/` is an earlier contract experiment. The active contracts are in `soroban/`.
+
 ## Configuration
 
 Restart the affected server after editing its environment file. Keep credentials out of Git. Values prefixed with `NEXT_PUBLIC_` are visible to the browser.
