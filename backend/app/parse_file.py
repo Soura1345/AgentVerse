@@ -9,10 +9,18 @@ from pathlib import Path
 if sys.platform != "win32":
     import resource
 
-    resource.setrlimit(resource.RLIMIT_CPU, (8, 9))
+    def cap(resource_id, soft, hard):
+        current = resource.getrlimit(resource_id)
+        limits = tuple(
+            target if existing == resource.RLIM_INFINITY else min(existing, target)
+            for existing, target in zip(current, (soft, hard))
+        )
+        resource.setrlimit(resource_id, limits)
+
+    cap(resource.RLIMIT_CPU, 8, 9)
     limit = 384 * 1024**2
     if sys.platform == "linux":
-        resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
+        cap(resource.RLIMIT_AS, limit, limit)
     elif sys.platform == "darwin":
         import os
         import threading
@@ -24,6 +32,10 @@ if sys.platform != "win32":
             os._exit(1)
 
         threading.Thread(target=watch_memory, daemon=True).start()
+
+# Only the parent supplies this path. Uploaded data arrives separately on stdin.
+if __name__ == "__main__" and len(sys.argv) == 3:
+    sys.path.append(sys.argv[2])
 
 from fastapi import HTTPException
 from pypdf import PdfReader

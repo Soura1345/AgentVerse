@@ -1,6 +1,8 @@
 """Disposable demo and signed-wallet workspace integration checks."""
 
+import base64
 import os
+import subprocess
 import tempfile
 import time
 from pathlib import Path
@@ -176,6 +178,28 @@ def run():
                         json={**trial, "run_id": "7" * 32, "text": text},
                     )
                     assert res.status_code == status
+        pdf = Path(__file__).with_name("sample.pdf").read_bytes()
+        pdf_input = {"agent": "pdf", "text": base64.b64encode(pdf).decode()}
+        run_process = subprocess.run
+
+        def isolated(args, **kwargs):
+            assert args[1] == "-I" and kwargs["env"] == {}
+            # Simulate a deployment where site packages are outside Python's
+            # default search path and must be located by the parser.
+            return run_process([args[0], "-S", *args[1:]], **kwargs)
+
+        with patch.object(uploads.subprocess, "run", side_effect=isolated):
+            result = c.post(
+                "/api/playground/run", json={**pdf_input, "run_id": "8" * 32}
+            )
+            assert result.is_success, result.text
+            text = result.json()["outputs"][0]["text"]
+            assert "[p. 1]" in text and "[p. 2]" in text and "DataMind" in text
+        with patch.object(uploads.subprocess, "run", side_effect=OSError):
+            result = c.post(
+                "/api/playground/run", json={**pdf_input, "run_id": "9" * 32}
+            )
+            assert result.status_code == 503 and "reader" in result.json()["detail"]
         with orders.database(orders.DB) as db:
             uploads.cleanup(db, int(time.time()) + 31 * 86400)
             assert db.execute("SELECT count(*) n FROM lab_runs").fetchone()["n"] == 0

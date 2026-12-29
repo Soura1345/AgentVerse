@@ -2,11 +2,13 @@
 
 import hashlib
 import json
+import logging
 import subprocess
 import sys
 import time
 from pathlib import Path
 
+import fastapi
 from fastapi import HTTPException
 from fastapi.responses import JSONResponse
 
@@ -57,6 +59,8 @@ def parse(data, kind):
                 "-I",
                 str(Path(__file__).with_name("parse_file.py")),
                 kind,
+                # Isolated Python ignores PYTHONPATH, including bundled dependencies.
+                str(Path(fastapi.__file__).resolve().parent.parent),
             ],
             input=data,
             capture_output=True,
@@ -65,9 +69,19 @@ def parse(data, kind):
             env={},
         )
         response = json.loads(result.stdout)
-    except (subprocess.SubprocessError, ValueError, OSError):
+    except subprocess.TimeoutExpired:
         raise HTTPException(
-            422, "File exceeded processing limits. Use a simpler file."
+            422, "File processing timed out. Try a smaller file or fewer pages."
+        ) from None
+    except (subprocess.SubprocessError, ValueError, OSError) as exc:
+        # Do not log parser output, which can contain private document text.
+        logging.getLogger(__name__).error(
+            "Parser failure: %s, exit=%s",
+            type(exc).__name__,
+            getattr(exc, "returncode", None),
+        )
+        raise HTTPException(
+            503, "The file reader is unavailable. Please retry shortly."
         ) from None
     if "error" in response:
         raise HTTPException(response["code"], response["error"])
