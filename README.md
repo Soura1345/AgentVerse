@@ -116,6 +116,13 @@ Select **Connect wallet** to view a Stellar address and its Testnet XLM balance.
 
 Run `python resync.py` from the backend to bootstrap known listing IDs 2 and 3. Publishers can share numeric IDs. Each approved listing uses a versioned CSV or PDF template. See the [operations guide](docs/operations.md) for indexing, workers, expiry and [escrow v2](docs/escrow-v2.md).
 
+## Deployed contracts (Stellar Testnet)
+
+| Contract | ID |
+| --- | --- |
+| Agent registry and escrow (public demo) | `CAVMQR2IDLCZQJYETW52ZXSHZOSVWLUJXFPBFTBY2OJLXPBHOL35NTWE` |
+| Escrow v2 (rehearsal only) | `CCUW2NWDTRLDXJ3BBHC7XRGPP2V6BMGMH2FMKBRFA3T276KAR2ZTVNK7` |
+
 ## Architecture
 
 ```mermaid
@@ -142,7 +149,6 @@ flowchart LR
 | [backend/app/document_agent.py](backend/app/document_agent.py) | PDF validation, extraction and Gemini workflow |
 | [backend/test_document.py](backend/test_document.py) | Offline smoke test using the bundled PDF |
 | [soroban/contracts/agent-registry](soroban/contracts/agent-registry/) | Rust contract and authorization tests |
-| [ai-engine](ai-engine/) | Placeholders for future agents and workflows |
 | [docker-compose.yml](docker-compose.yml) | Optional PostgreSQL and Redis services |
 
 ## Configuration
@@ -161,7 +167,7 @@ Restart the affected server after editing its environment file. Keep credentials
 
 ## API reference
 
-The local API runs at [http://127.0.0.1:8000](http://127.0.0.1:8000). Keep it local while authentication and rate limiting are pending.
+The local API runs at [http://127.0.0.1:8000](http://127.0.0.1:8000). Keep the local API on your own machine. The public beta has wallet sign-in and upload limits, but has not had an independent security review.
 
 | Method | Path | Result |
 | --- | --- | --- |
