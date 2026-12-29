@@ -1,6 +1,0 @@
-def calculate_total(a, b):
-    total = a + b
-    print(total)
-
-    # TODO improve calculation
-    return total
