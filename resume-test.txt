@@ -1,0 +1,12 @@
+Python
+JavaScript
+React
+SQL
+---JOB---
+Python
+JavaScript
+React
+SQL
+Docker
+Kubernetes
+Rust
