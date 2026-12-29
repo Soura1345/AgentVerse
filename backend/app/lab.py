@@ -272,7 +272,9 @@ def execute(request, user, body, steps, key=None):
             elif step == "csv":
                 if data.startswith(b"PK"):
                     raise HTTPException(422, "Use a text CSV.")
-                report = uploads.parse(data, "csv")
+                # Lab input is capped at 32 KiB and restricted to text above.
+                # Avoid starting a separate file parser for plain CSV.
+                report = csv_agent.analyze_csv(data)
                 text = csv_agent.ask(
                     report, body.question if "gemini" not in steps else ""
                 )

@@ -145,6 +145,37 @@ def run():
             assert c.post(url, json=body).status_code == 403
             assert c.post(url, json={**body, "consent": True}).is_success
             assert model.call_args.args[0]["pages"] == ["units · 1\n120 · 1"]
+            steps = ["csv", "summary", "keywords", "gemini", "report"]
+            monthly = c.post(
+                plans, json={"name": "Monthly figures", "steps": steps}
+            ).json()
+            sample = Path(__file__).with_name("sample.csv").read_text()
+            with patch.object(uploads, "parse", side_effect=OSError):
+                result = c.post(
+                    f"{plans}/{monthly['id']}/run",
+                    json={
+                        "run_id": "5" * 32,
+                        "revision": monthly["revision"],
+                        "text": sample,
+                        "question": "What are the details?",
+                        "consent": True,
+                    },
+                )
+                assert result.is_success, result.text
+                outputs = result.json()["outputs"]
+                assert [item["step"] for item in outputs] == steps
+                assert "mean 100" in outputs[0]["text"]
+                assert "units — 1 missing" in outputs[0]["text"]
+                assert model.call_args.args[0]["pages"] == [outputs[2]["text"]]
+                assert "test [p. 1]" in outputs[-1]["text"]
+                trial = {"agent": "csv", "run_id": "6" * 32, "text": sample}
+                assert c.post("/api/playground/run", json=trial).is_success
+                for text, status in [("PKarchive", 422), ("x" * 32769, 413)]:
+                    res = c.post(
+                        "/api/playground/run",
+                        json={**trial, "run_id": "7" * 32, "text": text},
+                    )
+                    assert res.status_code == status
         with orders.database(orders.DB) as db:
             uploads.cleanup(db, int(time.time()) + 31 * 86400)
             assert db.execute("SELECT count(*) n FROM lab_runs").fetchone()["n"] == 0
