@@ -17,6 +17,7 @@
     "@stellar-wallets-kit/kit": "^3.0.0-beta.1",
     "@stellar/freighter-api": "^6.0.1",
     "@stellar/stellar-sdk": "^17.5.0",
+    "@vercel/speed-insights": "^2.1.1",
     "axios": "^1.22.0",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
