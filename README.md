@@ -59,9 +59,47 @@ After a successful task and verified release, the buyer can submit a review from
 
 ## Stellar integration
 
-Stellar Wallets Kit connects the wallet and requests signatures. SEP-10 verifies account ownership, Horizon supplies balances and Stellar RPC handles contract simulation, submission and verification.
+### Why Stellar
+- **Payments inside the product.** XLM is native to the network, so buyers pay per task without a separate token.
+- **Escrow in code.** Soroban contracts hold the deposit and enforce who can release or refund it.
+- **Small payments are practical.** Low fees and quick confirmation suit tasks priced at a few XLM.
+- **Verifiable records.** Anyone can inspect the contracts and transactions on a public explorer.
 
-**On-chain**, Soroban stores listing metadata and escrow state and transfers native Testnet XLM. **Off-chain**, FastAPI and workers process uploads and generate reports. See [public purchase evidence](docs/registry.md#public-purchase-evidence) for settlement records from both demo agents.
+### What is implemented
+| Feature | Implementation | Source |
+| --- | --- | --- |
+| Agent listings | `publish` and `get`, authorized by the publisher | [agent-registry](soroban/contracts/agent-registry/src/lib.rs) |
+| Escrow | `hire`, `order` and `settle` with native Testnet XLM | [agent-registry](soroban/contracts/agent-registry/src/lib.rs) |
+| Delivery and disputes (rehearsal only) | `deliver`, `accept`, `dispute`, `resolve`, `finalize` | [escrow-v2](soroban/contracts/escrow-v2/src/lib.rs) |
+| Wallet connection and signing | Stellar Wallets Kit and Stellar SDK | [frontend](frontend/src/app/) |
+| Wallet sign-in | SEP-10 ownership check | [auth.py](backend/app/auth.py) |
+| Order verification | Backend checks contract data through Stellar RPC before processing | [orders.py](backend/app/orders.py) |
+| Balances | Horizon | [frontend](frontend/src/app/) |
+
+**On-chain:** listing metadata, order state and XLM transfers. **Off-chain:** uploaded files, processing and reports.
+
+### Payment flow
+```mermaid
+sequenceDiagram
+    actor Buyer
+    participant Contract as Soroban contract
+    participant API as FastAPI and worker
+    actor Publisher
+    Buyer->>Contract: hire (signs and deposits XLM)
+    API->>Contract: verify order
+    API-->>Buyer: result
+    Buyer->>Contract: settle (release)
+    Contract->>Publisher: XLM payment
+```
+
+### Verify on Stellar Expert
+| Record | Link |
+| --- | --- |
+| Public registry and escrow contract | [CAVMQR…NTWE](https://stellar.expert/explorer/testnet/contract/CAVMQR2IDLCZQJYETW52ZXSHZOSVWLUJXFPBFTBY2OJLXPBHOL35NTWE) |
+| Escrow v2 contract (rehearsal) | [CCUW2N…VNK7](https://stellar.expert/explorer/testnet/contract/CCUW2NWDTRLDXJ3BBHC7XRGPP2V6BMGMH2FMKBRFA3T276KAR2ZTVNK7) |
+| Registry deployment | [transaction](https://stellar.expert/explorer/testnet/tx/79dba31031fc68581b00a51af809443a13bfa3524bfba7d0f146309304c880d1) |
+| DataMind AI purchase | [fund](https://stellar.expert/explorer/testnet/tx/35f22a40a1b08a128eac0a85c29dcb4056601d3f6cb2c20698f697fed5215e40) · [release](https://stellar.expert/explorer/testnet/tx/5f0308b610d21276666d842a263504b29ed03eb49bb74fb88b39332218dae6e7) |
+| Document AI purchase | [fund](https://stellar.expert/explorer/testnet/tx/b5d4a2ebcc570aacad0129ab1fc2af6ce28e6e096354d930ba96baa3c06498c0) · [release](https://stellar.expert/explorer/testnet/tx/143cc462579851fb610549667ef078fdee51ba170b96de810bfcc69446a41e25) |
 
 ## Deployed contracts (Stellar Testnet)
 
@@ -213,6 +251,24 @@ flowchart LR
 The SQLite demo starts a polling thread automatically. For PostgreSQL, run [the worker](backend/worker.py) separately with the same database and model settings as the API. See [operations](docs/operations.md).
 
 ## Repository structure
+
+### File architecture
+```mermaid
+flowchart LR
+    Root[AgentVerse] --> F[frontend]
+    Root --> B[backend]
+    Root --> S[soroban]
+    Root --> D[docs]
+    Root --> I[infrastructure and scripts]
+    Root --> M[marketplace-contracts: earlier experiment]
+    F --> FA[src/app: pages and wallet code]
+    F --> FE[e2e and tests]
+    B --> BA[app: API, orders, auth, agents]
+    B --> BM[migrations]
+    B --> BW[worker.py and test files]
+    S --> SR[contracts/agent-registry]
+    S --> SE[contracts/escrow-v2]
+```
 
 | Location | Responsibility |
 | --- | --- |
@@ -386,6 +442,12 @@ Run `docker compose stop` to stop the containers and retain the PostgreSQL volum
 ## Contributing
 
 Read the [contribution guidelines](CONTRIBUTING.md) for issue assignment, local checks and pull requests.
+
+## Community
+
+- [Contributing guide](CONTRIBUTING.md)
+- [Code of conduct](CODE_OF_CONDUCT.md)
+- [Security policy](SECURITY.md)
 
 ## License
 
