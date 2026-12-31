@@ -1,17 +1,22 @@
 "use client";
 
 import { chain, label } from "./network";
-import { useState, useEffect, useRef } from "react";
+import { useImperativeHandle, useState, useEffect, useRef } from "react";
 
 import {
   assertWallet,
+  signIn,
   currentSession,
   logout,
   type Session,
 } from "./auth-client";
+import { Avatar, SignInView, type Provider } from "./sign-in";
 import Link from "next/link";
 import {
-  Wallet,
+  ArrowUpRight,
+  ChevronDown,
+  LayoutDashboard,
+  Settings,
   Copy,
   Check,
   LogOut,
@@ -52,11 +57,13 @@ export async function initializeWalletKit() {
 }
 
 export default function WalletControl({
+  ref,
   address,
   setAddress,
   session,
   setSession,
 }: {
+  ref: React.Ref<{ open: () => void }>;
   session: Session | null;
   setSession: React.Dispatch<React.SetStateAction<Session | null>>;
   address: string;
@@ -80,30 +87,79 @@ export default function WalletControl({
     setSession(null);
   }
 
-  // Connect Wallet
-  async function connectWallet() {
+  const [providers, setProviders] = useState<Provider[]>();
+  const [connecting, setConnecting] = useState<Provider>();
+  const [verifying, setVerifying] = useState(false);
+  const [welcome, setWelcome] = useState(false);
+  const [provider, setProvider] = useState("");
+  const revision = useRef(0);
+
+  async function discover() {
+    setError("");
+    setProviders(undefined);
     try {
-      setLoading(true);
-      setError("");
+      const { StellarWalletsKit: kit } = await initializeWalletKit();
+      const wallets = await kit.refreshSupportedWallets();
+      setProviders(wallets);
+    } catch {
+      setProviders([]);
+      setError("Could not load wallets. Please try again.");
+    }
+  }
 
-      const { StellarWalletsKit } = await initializeWalletKit();
+  function open() {
+    setWelcome(false);
+    setError("");
+    if (!address && !connecting) void discover();
+    dialog.current?.showModal();
+  }
+  useImperativeHandle(ref, () => ({ open }));
 
-      const result = await StellarWalletsKit.authModal();
-
-      if (result.address) {
-        setAddress(result.address);
-        dialog.current?.showModal();
-      }
-    } catch (cause) {
-      if ((cause as { code?: number } | null)?.code !== -1)
-        setError("Wallet connection failed. Try again.");
+  async function connectWallet(wallet: Provider) {
+    setConnecting(wallet);
+    setError("");
+    try {
+      const { StellarWalletsKit: kit } = await initializeWalletKit();
+      kit.setWallet(wallet.id);
+      const result = await kit.fetchAddress();
+      if (!result.address) throw Error();
+      setAddress(result.address);
+      setProvider(wallet.name);
+    } catch {
+      setError(
+        "Connection cancelled or unavailable. Choose a wallet to retry.",
+      );
     } finally {
-      setLoading(false);
+      setConnecting(undefined);
+    }
+  }
+
+  async function verify() {
+    const change = revision.current;
+    setVerifying(true);
+    setError("");
+    try {
+      const { StellarWalletsKit: kit } = await initializeWalletKit();
+      const verified = await signIn(kit, address);
+      if (revision.current !== change) {
+        await logout(verified);
+        throw Error("Wallet changed. Please sign in again.");
+      }
+      setSession(verified);
+      setWelcome(true);
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : "Verification cancelled. Try again.",
+      );
+    } finally {
+      setVerifying(false);
     }
   }
 
   // Disconnect Wallet
-  async function disconnectWallet() {
+  async function disconnectWallet(switching = false) {
     try {
       setLoading(true);
 
@@ -112,7 +168,8 @@ export default function WalletControl({
       await signOut();
       await StellarWalletsKit.disconnect();
 
-      dialog.current?.close();
+      if (switching) void discover();
+      else dialog.current?.close();
       setAddress("");
       setBalance("");
       setError("");
@@ -128,7 +185,6 @@ export default function WalletControl({
   useEffect(() => {
     let active = true;
     let unsubscribe: (() => void) | undefined;
-    let revision = 0;
 
     async function setupWallet() {
       try {
@@ -136,21 +192,25 @@ export default function WalletControl({
 
         if (!active) return;
 
+        const initial = revision.current + 1;
         unsubscribe = StellarWalletsKit.on(
           KitEventType.STATE_UPDATED,
           (event) => {
             if (!active) return;
-            const change = ++revision;
+            const change = ++revision.current;
             const next = event.payload.address ?? "";
+            setProvider(
+              next ? StellarWalletsKit.selectedModule.productName : "",
+            );
             setAddress(next);
             setSession(null);
             currentSession()
               .then(async (saved) => {
-                if (!active || change !== revision || !saved) return;
+                if (!active || change !== revision.current || !saved) return;
                 // The kit emits one initial snapshot. Every later change revokes
                 // the previous session, even if the wallet quickly switches back.
                 if (
-                  change > 1 ||
+                  change > initial ||
                   saved.account !== next ||
                   event.payload.networkPassphrase !== chain.passphrase
                 ) {
@@ -158,7 +218,8 @@ export default function WalletControl({
                 } else {
                   try {
                     await assertWallet(StellarWalletsKit, saved.account);
-                    if (active && change === revision) setSession(saved);
+                    if (active && change === revision.current)
+                      setSession(saved);
                   } catch {
                     await logout(saved);
                   }
@@ -296,14 +357,20 @@ export default function WalletControl({
       <button
         className="btn"
         aria-haspopup="dialog"
-        disabled={loading}
-        aria-label={address ? "Open wallet " + shortAddress : "Connect wallet"}
-        onClick={() =>
-          address ? dialog.current?.showModal() : connectWallet()
-        }
+        aria-label={identity ? "Open wallet " + shortAddress : "Sign in"}
+        onClick={open}
       >
-        {identity?.avatar || <Wallet />}
-        {address ? shortAddress : loading ? "Connecting…" : "Connect wallet"}
+        {identity ? (
+          <>
+            <Avatar session={identity} />
+            <span>{shortAddress}</span>
+            <ChevronDown />
+          </>
+        ) : (
+          <>
+            Sign in <ArrowUpRight />
+          </>
+        )}
       </button>
       <dialog
         ref={dialog}
@@ -318,19 +385,41 @@ export default function WalletControl({
         }}
       >
         <div className="walletContent">
-          <div className="walletHeading">
-            <h2 id="walletTitle">
-              <Wallet /> Wallet
-            </h2>
-            <button
-              aria-label="Close wallet"
-              onClick={() => dialog.current?.close()}
-            >
-              <X />
-            </button>
-          </div>
-          {address ? (
+          <button
+            className="walletClose"
+            aria-label="Close"
+            onClick={() => dialog.current?.close()}
+          >
+            <X />
+          </button>
+          {!identity || welcome ? (
+            <SignInView
+              {...{
+                identity,
+                address,
+                shortAddress,
+                provider,
+                providers,
+                connecting,
+                verifying,
+                loading,
+                verify,
+                discover,
+                connectWallet,
+                copied,
+                copyAddress,
+              }}
+              switchWallet={() => disconnectWallet(true)}
+              close={() => dialog.current?.close()}
+            />
+          ) : (
             <>
+              <div className="walletHeading">
+                <h2 id="walletTitle">
+                  <Avatar session={identity} />{" "}
+                  {identity.display_name || "My wallet"}
+                </h2>
+              </div>
               <div className="walletBalance">
                 <small>{label}</small>
                 <strong aria-live="polite">
@@ -363,25 +452,38 @@ export default function WalletControl({
                   <UserRound />
                   Profile
                 </Link>
-                {identity && (
-                  <button
-                    onClick={() =>
-                      signOut().catch(() =>
-                        setError("Sign-out failed. Please retry."),
-                      )
-                    }
-                  >
-                    Sign out
-                  </button>
-                )}
-                <button disabled={loading} onClick={disconnectWallet}>
+                <Link
+                  className="secondary"
+                  href="/dashboard"
+                  onClick={() => dialog.current?.close()}
+                >
+                  <LayoutDashboard />
+                  Dashboard
+                </Link>
+                <Link
+                  className="secondary"
+                  href="/dashboard/settings"
+                  onClick={() => dialog.current?.close()}
+                >
+                  <Settings />
+                  Settings
+                </Link>
+
+                <button
+                  onClick={() =>
+                    signOut()
+                      .then(() => dialog.current?.close())
+                      .catch(() => setError("Sign-out failed. Please retry."))
+                  }
+                >
+                  Sign out
+                </button>
+                <button disabled={loading} onClick={() => disconnectWallet()}>
                   <LogOut />
                   Disconnect
                 </button>
               </div>
             </>
-          ) : (
-            <p>Wallet disconnected.</p>
           )}
           {error && <p role="alert">{error}</p>}
         </div>

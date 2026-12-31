@@ -95,47 +95,6 @@ nav [aria-current]::before {
 .themes svg {
   width: 16px;
 }
-.walletDialog {
-  position: fixed;
-  inset: 0;
-  margin: auto;
-  width: min(392px, calc(100vw - 32px));
-  max-height: calc(100dvh - 40px);
-  overflow: auto;
-  padding: 0;
-  color: var(--ink);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 22px;
-  box-shadow: 0 22px 90px #0005;
-}
-.walletDialog::backdrop {
-  background: #08080899;
-  backdrop-filter: blur(6px);
-}
-body:has(.walletDialog[open]) {
-  overflow: hidden;
-}
-.walletContent {
-  padding: 20px;
-}
-.walletHeading,
-.walletHeading h2,
-.walletActions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.walletHeading {
-  justify-content: space-between;
-}
-.walletHeading h2 {
-  font-size: 1.25rem;
-}
-.walletHeading button {
-  width: 44px;
-  padding: 0;
-}
 .walletBalance {
   display: grid;
   justify-items: center;
@@ -478,11 +437,12 @@ aside h2 {
     min-height: 32px;
   }
   .wallet > .btn {
-    font-size: 0;
-    gap: 0;
-    width: 42px;
-    min-height: 42px;
-    padding: 0;
+    gap: 4px;
+    padding: 6px 10px;
+    min-height: 38px;
+  }
+  .wallet > .btn svg, .wallet > .btn span:not(.identityAvatar) {
+    display: none;
   }
 
   nav {

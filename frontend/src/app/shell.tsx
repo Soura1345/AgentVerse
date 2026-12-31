@@ -6,11 +6,12 @@ import {
   useContext,
   useEffect,
   useState,
+  useRef,
   useSyncExternalStore,
 } from "react";
 import { Monitor, Moon, Sun, Orbit } from "lucide-react";
-import WalletControl, { initializeWalletKit } from "./wallet";
-import { signIn, type Session } from "./auth-client";
+import WalletControl from "./wallet";
+import type { Session } from "./auth-client";
 import { request } from "@/services/api";
 import { registry } from "./registry";
 const themes = { system: Monitor, dark: Moon, light: Sun };
@@ -41,7 +42,7 @@ const Account = createContext<{
   wallet: string;
   address: string;
   session: Session | null;
-  verify: () => Promise<void>;
+  openSignIn: () => void;
   update: (next: Session) => void;
 } | null>(null);
 export function useAccount() {
@@ -77,6 +78,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener("hashchange", migrate);
   }, [router, path]);
   const [session, setSession] = useState<Session | null>(null);
+  const walletControl = useRef<{ open: () => void }>(null);
   const [owner, setOwner] = useState("");
   const saved = useSyncExternalStore(
     subscribeTheme,
@@ -186,10 +188,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         wallet,
         address: owner,
         session: identity,
-        verify: async () => {
-          const { StellarWalletsKit } = await initializeWalletKit();
-          setSession(await signIn(StellarWalletsKit, owner));
-        },
+        openSignIn: () => walletControl.current?.open(),
         update: (next) =>
           setSession((old) => (old?.csrf === next.csrf ? next : old)),
       }}
@@ -244,6 +243,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
               </div>
 
               <WalletControl
+                ref={walletControl}
                 session={session}
                 setSession={setSession}
                 address={owner}
