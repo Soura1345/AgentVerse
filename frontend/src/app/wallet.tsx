@@ -363,7 +363,9 @@ export default function WalletControl({
         {identity ? (
           <>
             <Avatar session={identity} />
-            <span>{shortAddress}</span>
+            <span className="accountName">
+              {identity.display_name?.trim() || "My Account"}
+            </span>
             <ChevronDown />
           </>
         ) : (
