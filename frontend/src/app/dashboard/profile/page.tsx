@@ -1,22 +1,8 @@
 "use client";
-import { useState } from "react";
 import { WalletProfile } from "../../wallet-profile";
 import { useAccount } from "../../shell";
 export default function Profile() {
-  const { session, update, address, verify } = useAccount();
-  const [busy, wait] = useState(false);
-  const [error, fail] = useState("");
-  async function authenticate() {
-    wait(true);
-    fail("");
-    try {
-      await verify();
-    } catch (e) {
-      fail(e instanceof Error ? e.message : "Verification cancelled.");
-    } finally {
-      wait(false);
-    }
-  }
+  const { session, update, address, openSignIn } = useAccount();
   return (
     <section>
       <small>Account</small>
@@ -28,22 +14,16 @@ export default function Profile() {
           session={session}
           onSave={update}
         />
-      ) : address ? (
+      ) : (
         <>
           <p>
-            Verify your wallet to access private tasks and profile settings.
-            This signature costs no XLM.
+            Sign in with your Testnet wallet to edit your display name and
+            avatar.
           </p>
-          <button className="btn" disabled={busy} onClick={authenticate}>
-            {busy ? "Verifying…" : "Verify wallet"}
+          <button className="btn" onClick={openSignIn}>
+            Sign in to edit profile
           </button>
-          {error && <p role="alert">{error}</p>}
         </>
-      ) : (
-        <p>
-          Connect and sign in with your Testnet wallet to edit your display name
-          and avatar.
-        </p>
       )}
     </section>
   );

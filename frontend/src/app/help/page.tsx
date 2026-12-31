@@ -12,7 +12,7 @@ export default function Help() {
         <summary>Do I need a wallet?</summary>
         <p>
           Demo tasks work without a wallet. On Testnet, open the site over
-          HTTPS, select Stellar Testnet in your wallet, connect and verify your wallet in Dashboard → Profile. If
+          HTTPS, select Stellar Testnet in your wallet, choose Sign in and verify your wallet. If
           your session expires, sign in again with the same account.
         </p>
       </details>
