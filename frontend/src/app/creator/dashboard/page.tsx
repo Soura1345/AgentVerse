@@ -56,6 +56,13 @@ function ReportView() {
       live = false;
     };
   }, [query]);
+  useEffect(() => {
+    if (data && location.hash.startsWith("#agent-")) {
+      document
+        .getElementById(location.hash.slice(1))
+        ?.scrollIntoView({ block: "center" });
+    }
+  }, [data]);
   return (
     <section className="reports">
       <strong className="testbanner">
@@ -123,7 +130,7 @@ function ReportView() {
             </thead>
             <tbody>
               {data.agents.map((a) => (
-                <tr key={a.id}>
+                <tr key={a.id} id={"agent-" + a.id}>
                   <td>
                     #{a.id} {a.name}
                   </td>
