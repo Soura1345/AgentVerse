@@ -1,0 +1,694 @@
+.studio {
+  --mint: light-dark(#117248, #83e1b3);
+  --amber: light-dark(#915407, #ecbd76);
+  --red: light-dark(#ac172b, #ff9096);
+  --edge: 1px solid var(--line);
+  padding-bottom: 42px;
+}
+.studio a {
+  text-decoration: none;
+}
+.studio h1 {
+  margin: 12px 0;
+  font-size: clamp(2.4rem, 5vw, 4rem);
+  letter-spacing: -0.065em;
+}
+.studio h3 {
+  font-size: 1.35rem;
+}
+.stTitle {
+  margin-bottom: 34px;
+}
+.stTitle .btn {
+  padding: 16px 24px;
+}
+.stStats,
+.stCards,
+.stBuilder,
+.stPair,
+.stTemplates {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.stStats {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0 0 48px;
+}
+.stStats > div,
+.stCard,
+.stBox,
+.stForm,
+.stModal,
+.stEmpty {
+  background: var(--surface);
+  border: var(--edge);
+  border-radius: 20px;
+  padding: 24px;
+  min-width: 0;
+}
+.stStats small,
+.stBox > small,
+.stChecklist p,
+.stLink,
+.stTools,
+.stTabs,
+.stButtons,
+.stConfirm,
+.stTags,
+.stBar,
+.stTemplates button span,
+.stSection summary,
+.stTools label,
+.stMenu :is(a, button),
+.stAdd,
+.stGlyph,
+.stEmpty,
+.stPattern,
+.stNotice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.stStats small a {
+  margin-left: auto;
+}
+.stStats strong {
+  display: block;
+  margin-top: 16px;
+  font-size: clamp(1.4rem, 2.8vw, 2.25rem);
+  font-weight: 500;
+  letter-spacing: -0.05em;
+}
+.stLink,
+.stBottom a {
+  font-size: 0.9rem;
+}
+.stLink:hover,
+.stBottom a:hover {
+  text-decoration: underline;
+}
+.stToolbar {
+  margin: 22px 0;
+  gap: 16px;
+}
+.stTabs,
+.stTools {
+  gap: 4px;
+}
+.stTabs button,
+.stTools button {
+  padding: 9px 16px;
+  min-height: 40px;
+}
+.stTabs button {
+  font:
+    500 0.93rem "Space Grotesk Variable",
+    sans-serif;
+  text-transform: none;
+  letter-spacing: 0;
+}
+.stTabs span {
+  opacity: 0.7;
+  font: 0.7rem var(--mono);
+}
+.stTools button,
+.stMenu summary,
+.stClose {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+.stTools label {
+  position: relative;
+  margin-right: 8px;
+}
+.stTools label svg {
+  position: absolute;
+  left: 14px;
+}
+.stTools input {
+  width: 220px;
+  padding: 10px 12px 10px 42px;
+  border-radius: 32px;
+  margin: 0;
+  font-size: 0.8rem;
+}
+.stCards {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+}
+.stCard {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  transition: border-color 0.2s;
+  position: relative;
+}
+.stCard:hover,
+.stAdd:hover {
+  border-color: var(--muted);
+}
+.stCardHead {
+  gap: 6px;
+}
+.stCardHead small {
+  margin-left: auto;
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  font-size: 0.65rem;
+}
+.stCardHead small:before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  background: currentColor;
+  border-radius: 50%;
+}
+.stGlyph {
+  width: 48px;
+  height: 48px;
+  justify-content: center;
+  flex: none;
+  background: var(--raised);
+  border: var(--edge);
+  border-radius: 15px;
+}
+.stGlyph svg {
+  width: 24px;
+  height: 24px;
+}
+.stMint {
+  color: var(--mint);
+}
+.stAmber {
+  color: var(--amber);
+}
+.stMenu summary::-webkit-details-marker,
+.stSection summary::-webkit-details-marker {
+  display: none;
+}
+.stMenu summary:hover,
+.stMenu[open] summary {
+  background: var(--raised);
+}
+.stMenu > div {
+  position: absolute;
+  right: 16px;
+  top: 76px;
+  z-index: 4;
+  border: var(--edge);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: 0 14px 44px #0004;
+  padding: 6px;
+  width: min(218px, 95%);
+}
+.stMenu :is(a, button) {
+  width: 100%;
+  border-radius: 10px;
+  justify-content: flex-start;
+  padding: 10px 12px;
+  min-height: 38px;
+  text-align: left;
+  font:
+    400 0.91rem "Space Grotesk Variable",
+    sans-serif;
+  text-transform: none;
+  letter-spacing: 0;
+}
+.stMenu a:hover {
+  background: var(--raised);
+}
+.studio .stDanger {
+  color: var(--red);
+}
+.stInfo {
+  flex: 1;
+}
+.stInfo p {
+  margin: 9px 0 0;
+  font-size: 0.95rem;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.stTags {
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.stTags span {
+  font: 0.68rem var(--mono);
+  padding: 5px 9px;
+  color: var(--muted);
+  border: var(--edge);
+  border-radius: 7px;
+}
+.stBottom {
+  padding-top: 18px;
+  border-top: var(--edge);
+}
+.stBottom strong {
+  font-weight: 500;
+}
+.stBottom span {
+  color: var(--muted);
+  font-weight: 400;
+}
+.stAdd {
+  min-height: 258px;
+  justify-content: center;
+  flex-direction: column;
+  border: 1px dashed var(--line);
+  border-radius: 20px;
+  color: var(--muted);
+}
+.stAdd:hover {
+  background: var(--surface);
+  color: var(--ink);
+}
+.stAdd svg {
+  width: 36px;
+  height: 36px;
+  stroke-width: 1;
+}
+.stList {
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+.stList .stCard {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr) minmax(0, 0.8fr) 174px;
+  align-items: center;
+  padding: 16px 20px;
+}
+.stList .stBottom {
+  padding: 0;
+  border: none;
+}
+.stList .stAdd {
+  min-height: 74px;
+  flex-direction: row;
+}
+.stList .stMenu > div {
+  right: auto;
+  left: 20px;
+  top: 65px;
+}
+.stList .stInfo p {
+  -webkit-line-clamp: 1;
+}
+.stEmpty {
+  margin: 20px auto;
+  flex-direction: column;
+  text-align: center;
+  padding: 36px 15px 46px;
+  background: radial-gradient(
+    ellipse at 50% 20%,
+    var(--raised),
+    transparent 65%
+  );
+}
+.stEmpty h2 {
+  font-size: clamp(1.65rem, 3vw, 2.35rem);
+}
+.stEmpty .btn {
+  margin: 15px 0 8px;
+}
+.stPattern {
+  justify-content: center;
+  height: 112px;
+  width: 100%;
+  position: relative;
+}
+.stPattern:before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(var(--muted) 1.2px, transparent 1.4px) center/10px
+    10px;
+  mask-image: radial-gradient(ellipse, black, transparent 70%);
+  opacity: 0.68;
+}
+.stPattern .mark {
+  width: 66px;
+  height: 66px;
+}
+.stPattern .stGlyph,
+.stPattern .mark {
+  position: relative;
+  box-shadow: 0 0 32px var(--surface);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .stPattern .mark {
+    animation: studioFloat 3s ease-in-out infinite alternate;
+  }
+}
+@keyframes studioFloat {
+  to {
+    transform: translateY(-6px);
+    opacity: 0.72;
+  }
+}
+.stBar {
+  border-bottom: var(--edge);
+  padding-bottom: 18px;
+  margin-bottom: 32px;
+}
+.stButtons {
+  flex-wrap: wrap;
+}
+.stButtons small {
+  margin-right: 8px;
+}
+.stBuilder {
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+  gap: 28px;
+  align-items: start;
+}
+.stBuilder aside {
+  display: grid;
+  gap: 18px;
+  position: sticky;
+  top: 18px;
+}
+.stForm {
+  padding: 0;
+}
+.stSection {
+  padding: 0 26px;
+}
+.stSection + .stSection {
+  border-top: var(--edge);
+}
+.stSection summary {
+  padding: 25px 0;
+  color: var(--ink);
+  font-size: 1.16rem;
+  font-weight: 500;
+  letter-spacing: -0.03em;
+}
+.stSection summary small {
+  margin-right: 5px;
+}
+.stSection summary svg {
+  margin-left: auto;
+}
+.stSection[open] summary svg {
+  transform: rotate(180deg);
+}
+.stSection > div {
+  display: grid;
+  gap: 20px;
+  padding: 4px 0 28px;
+}
+.stSection label {
+  display: block;
+  min-width: 0;
+}
+.stSection label span {
+  float: right;
+  font-size: 0.65rem;
+}
+.stSection :is(input:not([type="checkbox"]), select, textarea) {
+  width: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font:
+    400 0.97rem/1.55 "Space Grotesk Variable",
+    sans-serif;
+  display: block;
+  margin-top: 8px;
+  border-radius: 12px;
+  padding: 12px;
+}
+.stSection input:disabled {
+  color: var(--muted);
+}
+.stTemplates button {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  text-align: left;
+  min-width: 0;
+  background: var(--bg);
+  border: var(--edge);
+  border-radius: 14px;
+  padding: 16px;
+  font:
+    500 1rem "Space Grotesk Variable",
+    sans-serif;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.stTemplates button[aria-pressed="true"],
+.stTemplates button:hover {
+  color: var(--ink);
+  border-color: var(--ink);
+  background: var(--raised);
+}
+.stTemplates button span {
+  justify-content: space-between;
+  margin: 0 0 10px;
+}
+.stTemplates p {
+  font-size: 0.84rem;
+}
+.stPreview {
+  margin: 18px 0;
+  padding: 18px;
+  border: var(--edge);
+  border-radius: 16px;
+  background: var(--bg);
+}
+.stPreview .stPattern {
+  height: 84px;
+  margin-bottom: 12px;
+}
+.stPreview p {
+  font-size: 0.92rem;
+  margin: 6px 0 16px;
+}
+.stPreview .stTags {
+  margin-bottom: 18px;
+}
+.stPreview h2 {
+  font:
+    500 1.6rem/1.1 "Space Grotesk Variable",
+    sans-serif;
+}
+.stBox > button {
+  display: flex;
+  margin: auto;
+  min-height: 32px;
+  padding-block: 4px;
+}
+.stChecklist p {
+  font-size: 0.9rem;
+  margin-top: 12px;
+}
+.stChecklist svg {
+  width: 15px;
+}
+.stChecklist progress {
+  width: 100%;
+  height: 9px;
+  accent-color: var(--ink);
+  margin: 18px 0 8px;
+}
+.stSample {
+  white-space: pre-wrap;
+  max-height: 220px;
+  overflow: auto;
+}
+.stNotice,
+.stWarning {
+  padding: 16px;
+  margin: 14px 0;
+  border-radius: 12px;
+  background: var(--raised);
+  justify-content: space-between;
+}
+.stNotice[role="alert"] {
+  color: var(--red);
+}
+.stNotice a {
+  text-decoration: underline;
+}
+.stModal {
+  color: var(--text);
+  width: min(448px, calc(100vw - 24px));
+  max-width: none;
+  max-height: 90dvh;
+  margin: auto;
+  padding: 0;
+  overflow: auto;
+  box-shadow: 0 30px 100px #0006;
+}
+.stModal::backdrop {
+  background: #08080999;
+  backdrop-filter: blur(10px);
+}
+body:has(.stModal[open]) {
+  overflow: hidden;
+}
+.stModal > div {
+  padding: 28px;
+}
+.stModal .stClose {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  background: var(--surface);
+  min-height: 40px;
+  z-index: 1;
+}
+.stModal > div > h2 {
+  margin: 16px 0 12px;
+}
+.stModal > div > p {
+  margin: 12px 0 22px;
+}
+.stConfirm {
+  margin-bottom: 24px;
+  background: var(--raised);
+  padding: 14px;
+  border-radius: 14px;
+}
+.stDelete,
+.stDelete:hover {
+  background: #bb2336;
+  color: white;
+}
+.stDelete:hover {
+  background: #a2182a;
+}
+@media (max-width: 1050px) {
+  .stCards:not(.stList) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .stList .stCard {
+    grid-template-columns: 190px minmax(0, 1fr) 145px;
+  }
+  .stList .stTags {
+    display: none;
+  }
+  .stBuilder {
+    gap: 16px;
+  }
+}
+@media (max-width: 800px) {
+  .stStats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 32px;
+  }
+  .stStats > div,
+  .stBox,
+  .stCard {
+    padding: 16px;
+  }
+  .stBuilder {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .stBuilder aside {
+    position: static;
+  }
+  .stList .stCard {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 12px;
+  }
+  .stList .stCardHead {
+    grid-column: 1/-1;
+  }
+  .stList .stInfo p {
+    display: none;
+  }
+  .stList .stMenu > div {
+    left: auto;
+    right: 12px;
+  }
+  .stTools,
+  .stTools label {
+    flex: 1;
+  }
+  .stTools input {
+    width: 100%;
+    min-width: 130px;
+  }
+  .stAdd {
+    min-height: 150px;
+  }
+}
+@media (max-width: 620px) {
+  .stCards:not(.stList) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .stTitle .btn {
+    margin-top: 10px;
+  }
+  .stToolbar,
+  .stButtons {
+    width: 100%;
+    gap: 8px;
+  }
+  .stTabs button {
+    padding: 7px 10px;
+    gap: 6px;
+    font-size: 0.85rem;
+  }
+  .stStats small {
+    font-size: 0.62rem;
+    gap: 6px;
+  }
+  .stStats small svg {
+    width: 15px;
+  }
+  .stSection {
+    padding: 0 16px;
+  }
+  .stSection summary {
+    font-size: 1.02rem;
+  }
+  .stPair,
+  .stTemplates {
+    gap: 10px;
+  }
+  .stTemplates button {
+    padding: 12px;
+    font-size: 0.92rem;
+  }
+  .stButtons small {
+    width: 100%;
+  }
+  .stButtons button,
+  .stModal .row button {
+    padding-inline: 13px;
+  }
+  .stModal > div {
+    padding: 18px;
+  }
+  .stMenu > div {
+    top: 62px;
+  }
+  .stEmpty {
+    padding-block: 20px 30px;
+  }
+}
+
+.studio .stNotice {
+  flex-wrap: wrap;
+}
+@media (max-width: 800px) {
+  .stList .stBottom {
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 6px;
+  }
+}
