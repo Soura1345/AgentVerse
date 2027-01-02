@@ -4,13 +4,14 @@ import os
 import tempfile
 import time
 from pathlib import Path
-from unittest.mock import patch, Mock
 from types import SimpleNamespace
-from maintain_storage import maintain
+from unittest.mock import Mock, patch
+
+from stellar_sdk import Account, Address, Network, TransactionBuilder, scval
 
 from app import auth, history, orders
+from maintain_storage import maintain
 from migrate import migrate
-from stellar_sdk import Account, Address, Network, TransactionBuilder, scval
 from test_auth import browser, buyer, domain, origin, server, sign, verify, wrong
 from test_migrations import OWNER, REGISTRY, isolated_postgres
 
@@ -49,17 +50,17 @@ def run(url=""):
         # Verify owner-scoped editing and listing discovery with two real sessions.
         with patch.dict(os.environ, APPROVED_CREATORS=buyer.public_key + "," + wrong.public_key):
             for client, template in ((first, "csv"), (other, "pdf")):
-                draft = dict(
-                    agent=2,
-                    name=template,
-                    template=template,
-                    max_items=10,
-                    active=True,
-                    amount="500",
-                    category="Research",
-                    sample="Example",
-                    description="Synthetic",
-                )
+                draft = {
+                    "agent": 2,
+                    "name": template,
+                    "template": template,
+                    "max_items": 10,
+                    "active": True,
+                    "amount": "500",
+                    "category": "Research",
+                    "sample": "Example",
+                    "description": "Synthetic",
+                }
                 assert (
                     client.post("/api/studio/drafts", json={**draft, "url": "forbidden"}).status_code
                     == 422
@@ -76,6 +77,45 @@ def run(url=""):
             }
             assert second.get("/api/studio/drafts").json()[0]["template"] == "csv"
             assert other.get("/api/studio/drafts").json()[0]["template"] == "pdf"
+            workspace = other.get("/api/studio/agents").json()
+            assert workspace["owner"] == wrong.public_key
+            assert len(workspace["items"]) == 1
+            live = workspace["items"][0]
+            assert live["listed"] and live["draft"] is None and live["revision"] == 1
+            assert live["live"]["template"] == "pdf"
+            assert (
+                other.post("/api/studio/drafts?create=true", json=draft).status_code
+                == 409
+            )
+            assert other.post(
+                "/api/studio/drafts", json={**draft, "name": "Edited"}
+            ).is_success
+            changed = other.get("/api/studio/agents").json()["items"][0]
+            assert (
+                changed["draft"]["name"] == "Edited" and changed["live"] == live["live"]
+            )
+            path = f"/api/studio/drafts?agent=2&publisher={wrong.public_key}"
+            assert first.delete(path).status_code == 409
+            assert (
+                other.delete(path, headers={"X-CSRF-Token": "invalid"}).status_code
+                == 403
+            )
+            assert other.delete(path).is_success
+            assert other.get("/api/studio/agents").json() == workspace
+            assert other.get("/api/studio/drafts").json() == []
+            assert other.delete(path).status_code == 404
+            assert second.get("/api/studio/drafts").json()[0]["template"] == "csv"
+            assert first.get("/api/agents").json() == listings
+            assert other.post("/api/studio/publish", json=draft).status_code == 409
+            assert other.post("/api/studio/drafts", json=draft).is_success
+            assert other.get("/api/studio/drafts").json()[0]["template"] == "pdf"
+            assert other.post(
+                "/api/studio/drafts?create=true", json={**draft, "agent": 7}
+            ).is_success
+            assert len(other.get("/api/studio/agents").json()["items"]) == 2
+            assert other.delete(path.replace("agent=2", "agent=7")).is_success
+            assert other.get("/api/studio/agents").json() == workspace
+            assert [d["agent"] for d in other.get("/api/studio/drafts").json()] == [2]
         secret = "synthetic-old-secret"
         nonce = auth.digest(secret)
         path = "/api/orders/" + nonce
@@ -86,7 +126,7 @@ def run(url=""):
                 VALUES (?,?,?,?,2,'123','Ready','Funded','Ready','csv','private result',0,?,0)""",
                 (nonce, REGISTRY, OWNER, buyer.public_key, int(time.time()) + 3600),
             )
-        ledger.return_value = dict(owner=Address(OWNER), id=2, amount=123, status=0, refund_at=3600)
+        ledger.return_value = {"owner": Address(OWNER), "id": 2, "amount": 123, "status": 0, "refund_at": 3600}
         assert first.get(path).status_code == 404
         assert other.post("/api/orders/claim", json={"secret": secret}).status_code == 404
         assert first.post("/api/orders/claim", json={"secret": nonce}).status_code == 404
