@@ -2,13 +2,13 @@
 
 import json
 import os
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from pydantic import BaseModel, ConfigDict, Field
 from stellar_sdk import scval
 
-from app import orders, uploads, templates
+from app import orders, templates, uploads
 from app.storage import database, transaction
 
 router = APIRouter(prefix="/studio")
@@ -91,7 +91,11 @@ def index(db, owner, draft, approved=False):
         # Serialize concurrent publishes for the same owner and listing.
         db.execute("UPDATE agents SET live_version=live_version WHERE " + KEY, key)
         row = db.execute("SELECT * FROM agents WHERE " + KEY, key).fetchone()
-        if not row or Draft.model_validate_json(row["draft"]) != draft:
+        if (
+            not row
+            or row["draft"] == "null"
+            or Draft.model_validate_json(row["draft"]) != draft
+        ):
             raise HTTPException(409, "Save this draft before publishing.")
         revision = row["live_version"] + 1
         metadata = draft.model_dump_json()
@@ -164,7 +168,7 @@ def seed(db):
         value = (
             chain(owner, agent)
             if orders.REGISTRY
-            else dict(name=name, price_stroops=price, active=True)
+            else {"name": name, "price_stroops": price, "active": True}
         )
         if not value:
             continue
@@ -247,37 +251,103 @@ def validate(file, template, limit):
     return data, result
 
 
+@router.get("/agents")
+def workspace(request: Request):
+    owner = orders.identity(request)
+    with database(orders.DB) as db:
+        rows = db.execute(
+            """SELECT a.listing_id,a.draft,a.live_version,a.restriction,
+                      a.discoverable,v.metadata,v.moderation
+               FROM agents a LEFT JOIN agent_versions v
+                 ON a.network=v.network AND a.registry=v.registry
+                AND a.publisher=v.publisher AND a.listing_id=v.listing_id
+                AND v.revision=a.live_version
+               WHERE a.network='testnet' AND a.registry=? AND a.publisher=?
+                 AND (a.draft <> 'null' OR a.live_version > 0)
+               ORDER BY a.listing_id DESC""",
+            (orders.REGISTRY, owner),
+        ).fetchall()
+    items = []
+    for row in rows:
+        draft = json.loads(row["draft"])
+        live = json.loads(row["metadata"]) if row["metadata"] else None
+        items.append(
+            {
+                "agent": row["listing_id"],
+                "draft": draft if draft != live else None,
+                "live": live,
+                "revision": row["live_version"],
+                "moderation": row["moderation"],
+                "restriction": row["restriction"],
+                "listed": bool(
+                    live
+                    and row["discoverable"]
+                    and row["restriction"] != "hidden"
+                    and row["moderation"] == "approved"
+                    and enabled(live["template"])
+                ),
+            }
+        )
+    return {"owner": owner, "items": items}
+
+
 @router.get("/drafts")
 def drafts(request: Request):
     owner = orders.identity(request)
     with database(orders.DB) as db:
         rows = db.execute(
-            "SELECT draft FROM agents WHERE registry=? AND publisher=? AND network='testnet'",
+            "SELECT draft FROM agents WHERE registry=? AND publisher=? AND network='testnet' AND draft <> 'null'",
             (orders.REGISTRY, owner),
         ).fetchall()
         return [json.loads(row["draft"]) for row in rows]
 
 
 @router.post("/drafts")
-def edit(draft: Draft, request: Request):
+def edit(draft: Draft, request: Request, create: bool = False, publisher: str = ""):
     owner = orders.identity(request, True)
+    if publisher and publisher != owner:
+        raise HTTPException(409, "Wallet changed. Reload the studio.")
     with database(orders.DB) as db:
-        save(db, owner, draft)
+        if create:
+            inserted = db.execute(
+                """INSERT INTO agents (network,registry,publisher,listing_id,draft)
+                   VALUES (?,?,?,?,?) ON CONFLICT(network,registry,publisher,listing_id)
+                   DO UPDATE SET draft=excluded.draft
+                   WHERE agents.live_version=0 AND agents.draft='null'""",
+                (*scope(owner, draft.agent), draft.checked().model_dump_json()),
+            )
+            if not inserted.rowcount:
+                raise HTTPException(409, "Listing ID already used. Choose another ID.")
+        else:
+            save(db, owner, draft)
     return draft
+
+
+@router.delete("/drafts")
+def delete_draft(agent: int, publisher: str, request: Request):
+    owner = orders.identity(request, True)
+    if publisher != owner:
+        raise HTTPException(409, "Wallet changed. Reload the studio.")
+    if not 1 <= agent <= 4294967295:
+        raise HTTPException(422, "Invalid listing ID.")
+    # The non-null draft column shares its row with publication and moderation
+    # state. JSON null clears only the working copy, including its contents.
+    with database(orders.DB) as db:
+        result = db.execute(
+            "UPDATE agents SET draft='null' WHERE " + KEY + " AND draft <> 'null'",
+            scope(owner, agent),
+        )
+        if not result.rowcount:
+            raise HTTPException(404, "Draft no longer exists.")
+    return {"deleted": agent}
 
 
 @router.post("/preview")
 def preview(
     request: Request,
-    template: Literal[
-        "csv",
-        "pdf",
-        "resume",
-        "code",
-        "research"
-    ] = Form(),
-    max_items: int = Form(ge=1, le=10000),
-    file: UploadFile = File(),
+    template: Annotated[Literal["csv", "pdf", "resume", "code", "research"], Form()],
+    max_items: Annotated[int, Form(ge=1, le=10000)],
+    file: Annotated[UploadFile, File()],
 ):
     owner = orders.identity(request, True)
     with database(orders.DB) as db:

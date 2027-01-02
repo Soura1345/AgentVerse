@@ -1,348 +1,532 @@
+"use client";
 import Link from "next/link";
-import {label} from "./network";
-import { Report } from "./support";
-import { useEffect, useState } from "react";
-import { publish, registry } from "./registry";
-import { request, price } from "@/services/api";
+import { useState, useEffect } from "react";
+import {
+  ArrowUpRight,
+  Boxes,
+  Globe,
+  FilePenLine,
+  Wallet,
+  Plus,
+  Search,
+  LayoutGrid,
+  List,
+  Ellipsis,
+  Trash2,
+  Eye,
+  Copy,
+  FlaskConical,
+  Pause,
+  Send,
+  ChartNoAxesColumn,
+  PenLine,
+} from "lucide-react";
+import { agentPath, price, request } from "@/services/api";
+import { useAccount } from "./shell";
+import { registry } from "./registry";
+import {
+  isPublished,
+  stateLabel,
+  templates,
+  loadItems,
+  removeDraft,
+  type Item,
+  type Mode,
+} from "./creator/model";
+import { Modal, Preview, Glyph } from "./creator/ui";
+import { Builder } from "./creator/builder";
+import "./creator/studio.css";
 
-type Draft = {
-  agent: number;
-  name: string;
-  amount: string;
-  active: boolean;
-  template: "pdf" | "csv" | "resume" | "code" | "research";
-  max_items: number;
-  description: string;
-  category: string;
-  sample: string;
-  visibility: string;
-};
-const initial: Draft = {
-  agent: 1,
-  name: "",
-  amount: "10000000",
-  active: true,
-  template: "csv",
-  max_items: 10000,
-  description: "",
-  category: "Analytics",
-  sample: "",
-  visibility: "public",
-};
-
-function post<T>(path: string, data: Draft) {
-  return request<T>("/studio/" + path, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(data),
-  });
-}
-
-export function Creator({ owner }: { owner: string }) {
-  const [drafts, setDrafts] = useState<Draft[]>([]);
-  const [editing, setEditing] = useState(initial);
-  const [template, setTemplate] = useState(initial.template);
-  const [saved, setSaved] = useState<Draft>();
-  const [status, setStatus] = useState("");
-  const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    if (owner && registry)
-      request<Draft[]>("/studio/drafts")
-        .then(setDrafts)
-        .catch((e) => setStatus(e.message));
-  }, [owner]);
-  if (!owner || !registry)
+type Build = { id?: number; mode: string };
+const createPath = "/creator/build";
+const path = (item: Item, mode: Mode = "edit") =>
+  createPath + "?id=" + item.agent + "&mode=" + mode;
+export function Creator({ build }: { build?: Build }) {
+  const { wallet, openSignIn, session } = useAccount();
+  if (registry && !wallet)
     return (
-      <section>
-        <h1>Creator studio</h1>
-        <p>
-          Connect and sign in with a Testnet wallet on a configured marketplace
-          to manage listings.
-        </p>
+      <section className="studio">
+        <div className="stEmpty">
+          <div className="stPattern">
+            <span className="mark" />
+          </div>
+          <small>Stellar Testnet</small>
+          <h1>Creator Studio</h1>
+          <p>Sign in to build agents, manage drafts and track your earnings.</p>
+          <button className="btn" onClick={openSignIn}>
+            Sign in <ArrowUpRight />
+          </button>
+        </div>
       </section>
     );
+  return (
+    <section className="studio">
+      <Workspace
+        key={[wallet, build?.id, build?.mode].join("/")}
+        owner={wallet}
+        by={
+          registry
+            ? session?.display_name ||
+              wallet.slice(0, 5) + "…" + wallet.slice(-4)
+            : "Demo creator"
+        }
+        build={build}
+      />
+    </section>
+  );
+}
+function Workspace({
+  owner,
+  by,
+  build,
+}: {
+  owner: string;
+  by: string;
+  build?: Build;
+}) {
+  const [items, setItems] = useState<Item[]>();
+  const [error, fail] = useState("");
+  const [attempt, retry] = useState(0);
+  useEffect(() => {
+    let active = true;
+    loadItems(owner)
+      .then((data) => {
+        if (active) setItems(data);
+      })
+      .catch((e) => {
+        if (active) fail(e.message);
+      });
+    return () => {
+      active = false;
+    };
+  }, [owner, attempt]);
+  if (!items)
+    return (
+      <div className="stEmpty">
+        <h1>Creator Studio</h1>
+        {error ? (
+          <>
+            <p role="alert">{error}</p>
+            <button
+              onClick={() => {
+                fail("");
+                retry(attempt + 1);
+              }}
+            >
+              Retry
+            </button>
+          </>
+        ) : (
+          <p role="status">Loading agents…</p>
+        )}
+      </div>
+    );
+  if (build) {
+    const source = items.find((i) => i.agent === build.id);
+    if (build.id !== undefined && !source)
+      return (
+        <div className="stEmpty">
+          <h1>Agent not found</h1>
+          <Link href="/creator">Back to Creator Studio</Link>
+        </div>
+      );
+    const used = new Set(items.map((i) => i.agent));
+    let next = 1;
+    while (used.has(next)) next++;
+    return <Builder {...{ owner, by, source, next }} mode={build.mode} />;
+  }
+  return <Overview {...{ items, by, owner }} update={setItems} />;
+}
 
-  async function perform(fn: () => Promise<void>) {
-    setBusy(true);
+function Overview({
+  items,
+  by,
+  owner,
+  update,
+}: {
+  items: Item[];
+  by: string;
+  owner: string;
+  update: (next: Item[]) => void;
+}) {
+  const [query, search] = useState("");
+  const [tab, filter] = useState("All");
+  const [list, setList] = useState(false);
+  const [target, setTarget] = useState<{
+    item: Item;
+    action: "preview" | "delete";
+  }>();
+  const [busy, wait] = useState(false);
+  const [message, tell] = useState("");
+  const [earnings, setEarnings] = useState("—");
+  const published = items.filter(isPublished).length;
+  const drafts = items.filter((i) => i.draft).length;
+  const hasVersions = items.some((i) => i.live);
+  useEffect(() => {
+    if (!registry || !hasVersions) return;
+    let active = true;
+    request<{ totals: { released: string } }>("/studio/dashboard")
+      .then((r) => {
+        if (active) setEarnings(price(r.totals.released));
+      })
+      .catch(() => {
+        if (active) setEarnings("Unavailable");
+      });
+    return () => {
+      active = false;
+    };
+  }, [hasVersions]);
+  const visible = items.filter((i) => {
+    if (
+      (tab === "Drafts" && !i.draft) ||
+      (tab === "Published" && !isPublished(i))
+    )
+      return false;
+    const d = tab === "Published" ? i.live! : (i.draft || i.live)!;
+    return [d.name, d.category, templates[d.template][0], "#" + d.agent]
+      .join(" ")
+      .toLowerCase()
+      .includes(query.trim().toLowerCase());
+  });
+  const viewed =
+    target &&
+    (tab === "Published"
+      ? target.item.live
+      : target.item.draft || target.item.live);
+  async function discard(item: Item) {
+    wait(true);
     try {
-      await fn();
+      await removeDraft(owner, item.agent);
+      update(
+        items.flatMap((i) =>
+          i.agent !== item.agent ? [i] : i.live ? [{ ...i, draft: null }] : [],
+        ),
+      );
+      setTarget(undefined);
+      tell("Deleted draft · " + item.draft!.name);
     } catch (e) {
-      setStatus(e instanceof Error ? e.message : "Action cancelled.");
+      tell(e instanceof Error ? e.message : "Could not delete the draft.");
     } finally {
-      setBusy(false);
+      wait(false);
     }
   }
-  function select(d: Draft) {
-    setEditing(d);
-    setTemplate(d.template);
-    setSaved(undefined);
-    setStatus("");
-  }
   return (
-    <section>
-      <h1>Creator studio</h1>
-      <p>Publisher · {owner}</p>
-      <Link href="/creator/dashboard">Open creator dashboard →</Link>
-      <div className="split">
-        <form
-          className="panel"
-          key={JSON.stringify(editing)}
-          onChange={() => setSaved(undefined)}
-          onSubmit={(event) => {
-            event.preventDefault();
-            const form = new FormData(event.currentTarget);
-            const [units, fraction = ""] = String(form.get("price")).split(".");
-            const amount = String(BigInt(units + fraction.padEnd(7, "0")));
-            const d: Draft = {
-              agent: Number(form.get("agent")),
-              name: String(form.get("name")).trim(),
-              description: String(form.get("description")),
-              sample: String(form.get("sample")),
-              category: String(form.get("category")),
-              visibility: String(form.get("visibility")),
-              template,
-              max_items: Number(form.get("max_items")),
-              active: form.has("active"),
-              amount,
-            };
-            void perform(async () => {
-              const draft = await post<Draft>("drafts", d);
-              setDrafts((old) => [
-                draft,
-                ...old.filter((a) => a.agent !== draft.agent),
-              ]);
-              setSaved(draft);
-              setStatus("Saved. Check the preview before signing.");
-            });
+    <>
+      <div className="row stTitle">
+        <div>
+          <small className="signal-label">
+            {registry
+              ? "Creator workspace · Stellar Testnet"
+              : "Demo · Drafts saved in this browser"}
+          </small>
+          <h1>Creator Studio</h1>
+          <p>Build, publish and manage your AI agents.</p>
+        </div>
+        <Link className="btn" href={createPath}>
+          <Plus />
+          Create agent
+        </Link>
+      </div>
+      <div className="stStats">
+        <div>
+          <small>
+            <Boxes />
+            Total agents
+          </small>
+          <strong>{items.length}</strong>
+        </div>
+        <div>
+          <small>
+            <Globe />
+            Published
+          </small>
+          <strong>{published}</strong>
+        </div>
+        <div>
+          <small>
+            <FilePenLine />
+            Drafts
+          </small>
+          <strong>{drafts}</strong>
+        </div>
+        <div>
+          <small>
+            <Wallet />
+            Earnings{" "}
+            {registry && hasVersions && (
+              <Link href="/creator/dashboard" aria-label="View earnings report">
+                <ArrowUpRight />
+              </Link>
+            )}
+          </small>
+          <strong>{!hasVersions ? "0 XLM" : earnings}</strong>
+        </div>
+      </div>
+      <div className="row">
+        <h2>My agents</h2>
+        {registry && hasVersions && (
+          <Link className="stLink" href="/creator/dashboard">
+            View analytics <ArrowUpRight />
+          </Link>
+        )}
+      </div>
+      {items.length > 0 && (
+        <div className="row stToolbar">
+          <div className="stTabs">
+            {Object.entries({
+              All: items.length,
+              Published: published,
+              Drafts: drafts,
+            }).map(([label, count]) => (
+              <button
+                key={label}
+                aria-pressed={tab === label}
+                onClick={() => filter(label)}
+              >
+                {label} <span>{count}</span>
+              </button>
+            ))}
+          </div>
+          <div className="stTools">
+            <label>
+              <Search />
+              <input
+                type="search"
+                aria-label="Search agents"
+                placeholder="Search agents"
+                value={query}
+                onChange={(e) => search(e.target.value)}
+              />
+            </label>
+            <button
+              aria-label="Grid view"
+              aria-pressed={!list}
+              onClick={() => setList(false)}
+            >
+              <LayoutGrid />
+            </button>
+            <button
+              aria-label="List view"
+              aria-pressed={list}
+              onClick={() => setList(true)}
+            >
+              <List />
+            </button>
+          </div>
+        </div>
+      )}
+      {!target && message && <p role="status">{message}</p>}
+      {!items.length ? (
+        <div className="stEmpty">
+          <div className="stPattern">
+            <span className="mark" />
+          </div>
+          <h2>Create your first agent</h2>
+          <p>Choose a template and see how your listing will look to buyers.</p>
+          <Link className="btn" href={createPath}>
+            <Plus />
+            Create your first agent
+          </Link>
+          <Link className="stLink" href={createPath + "?mode=templates"}>
+            Explore templates <ArrowUpRight />
+          </Link>
+        </div>
+      ) : !visible.length ? (
+        <div className="stEmpty">
+          <h3>No matching agents</h3>
+          <button
+            onClick={() => {
+              search("");
+              filter("All");
+            }}
+          >
+            Show all agents
+          </button>
+        </div>
+      ) : (
+        <div className={"stCards" + (list ? " stList" : "")}>
+          {visible.map((item) => {
+            const d = (
+              tab === "Published" ? item.live : item.draft || item.live
+            )!;
+            const draft = d === item.draft;
+            return (
+              <article key={item.agent} className="stCard">
+                <div className="row stCardHead">
+                  <Glyph kind={d.template} />
+                  <small
+                    className={
+                      draft ? "stAmber" : isPublished(item) ? "stMint" : ""
+                    }
+                  >
+                    {draft
+                      ? item.live
+                        ? "Draft changes"
+                        : "Draft"
+                      : stateLabel(item)}
+                  </small>
+                  <details
+                    className="stMenu"
+                    onBlur={(e) => {
+                      if (!e.currentTarget.contains(e.relatedTarget))
+                        e.currentTarget.open = false;
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") e.currentTarget.open = false;
+                    }}
+                  >
+                    <summary aria-label={"Actions for " + d.name}>
+                      <Ellipsis />
+                    </summary>
+                    <div
+                      onClick={(e) => {
+                        e.currentTarget.closest("details")!.open = false;
+                      }}
+                    >
+                      <Link href={path(item)}>
+                        <PenLine />
+                        {item.draft && !draft ? "Edit draft" : "Edit agent"}
+                      </Link>
+                      <button
+                        onClick={() => {
+                          tell("");
+                          setTarget({ item, action: "preview" });
+                        }}
+                      >
+                        <Eye />
+                        Preview
+                      </button>
+                      <Link href={path(item, draft ? "duplicate" : "copyLive")}>
+                        <Copy />
+                        Duplicate
+                      </Link>
+                      {registry && (
+                        <Link href={path(item, "test")}>
+                          <FlaskConical />
+                          Test agent
+                        </Link>
+                      )}
+                      {draft && registry && (
+                        <Link href={path(item, "publish")}>
+                          <Send />
+                          Review & publish
+                        </Link>
+                      )}
+                      {item.listed && (
+                        <Link href={agentPath(item.agent, owner)}>
+                          <ArrowUpRight />
+                          View listing
+                        </Link>
+                      )}
+                      {item.live && (
+                        <Link href={"/creator/dashboard#agent-" + item.agent}>
+                          <ChartNoAxesColumn />
+                          View analytics
+                        </Link>
+                      )}
+                      {isPublished(item) && !draft && (
+                        <Link href={path(item, "deactivate")}>
+                          <Pause />
+                          Deactivate
+                        </Link>
+                      )}
+                      {draft && (
+                        <button
+                          className="stDanger"
+                          onClick={() => {
+                            tell("");
+                            setTarget({ item, action: "delete" });
+                          }}
+                        >
+                          <Trash2 />
+                          Delete draft
+                        </button>
+                      )}
+                    </div>
+                  </details>
+                </div>
+                <div className="stInfo">
+                  <h3>{d.name}</h3>
+                  <p>{d.description}</p>
+                </div>
+                <div className="stTags">
+                  <span>{templates[d.template][0]}</span>
+                  <span>{d.category}</span>
+                </div>
+                <div className="row stBottom">
+                  <strong>{price(d.amount)}</strong>
+                  <Link href={path(item)}>
+                    {item.draft && !draft ? "Edit draft" : "Edit"}{" "}
+                    <ArrowUpRight />
+                  </Link>
+                </div>
+              </article>
+            );
+          })}
+          <Link href={createPath} className="stAdd">
+            <Plus />
+            Create a new agent
+          </Link>
+        </div>
+      )}
+      {target && viewed && (
+        <Modal
+          title={target.action === "delete" ? "Delete draft" : "Buyer preview"}
+          busy={busy}
+          close={() => {
+            tell("");
+            setTarget(undefined);
           }}
         >
-          <label>
-            Listing ID
-            <input
-              type="number"
-              name="agent"
-              required
-              min="1"
-              max="4294967295"
-              defaultValue={editing.agent}
+          {target.action === "preview" ? (
+            <Preview
+              draft={viewed}
+              amount={price(viewed.amount)}
+              by={by}
+              full
             />
-          </label>
-          <label>
-            Agent name
-            <input
-              name="name"
-              required
-              maxLength={64}
-              defaultValue={editing.name}
-            />
-          </label>
-          <label>
-            Price in XLM
-            <input
-              name="price"
-              required
-              pattern="[0-9]{1,12}([.][0-9]{1,7})?"
-              defaultValue={price(editing.amount).split(" ")[0]}
-            />
-          </label>
-          <label>
-            What it does
-            <textarea
-              required
-              name="description"
-              maxLength={500}
-              defaultValue={editing.description}
-            />
-          </label>
-          <label>
-            Category{" "}
-            <select name="category" defaultValue={editing.category}>
-              {["Analytics", "Documents", "Research"].map((c) => (
-                <option key={c}>{c}</option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Template{" "}
-            <select
-              value={template}
-              onChange={(e) => setTemplate(e.target.value as Draft["template"])}
-            >
-              <option value="csv">CSV analysis</option>
-              <option value="pdf">PDF with Gemini</option>
-              <option value="resume">Resume AI · skills gaps</option>
-              <option value="code">Code Review AI · static checks</option>
-              <option value="research">Research AI · RFC evidence</option>
-            </select>
-          </label>
-          <label>
-            Maximum{" "}
-            {template === "csv"
-              ? "rows"
-              : template === "pdf"
-                ? "pages"
-                : "lines"}
-            <input
-              key={template}
-              name="max_items"
-              type="number"
-              min={1}
-              max={template === "pdf" ? 25 : 10000}
-              required
-              defaultValue={
-                template === editing.template
-                  ? editing.max_items
-                  : template === "csv"
-                    ? 10000
-                    : 25
-              }
-            />
-          </label>
-          <label>
-            Sample output
-            <textarea
-              required
-              name="sample"
-              maxLength={1000}
-              defaultValue={editing.sample}
-            />
-          </label>
-          <label>
-            Visibility{" "}
-            <select name="visibility" defaultValue={editing.visibility}>
-              <option value="public">Public</option>
-              <option value="private">Unlisted</option>
-            </select>
-          </label>
-          <label>
-            <input
-              type="checkbox"
-              name="active"
-              defaultChecked={editing.active}
-            />
-            Active on {label}
-          </label>
-          <button className="btn" disabled={busy}>
-            Save and preview
-          </button>
-        </form>
-        <aside>
-          <div className="panel">
-            <h2>My drafts</h2>
-            <button onClick={() => select(initial)}>New listing</button>
-            {drafts.map((d) => (
-              <div key={d.agent}>
-                <button onClick={() => select(d)}>
-                  Edit #{d.agent} · {d.name}
-                </button>
-                <Report kind="listing" target={owner + "-" + d.agent} />
+          ) : (
+            <>
+              <Trash2 className="stDanger" />
+              <h2>Delete draft?</h2>
+              <p>
+                This permanently removes the saved draft. Published versions
+                will stay unchanged.
+              </p>
+              <div className="stConfirm">
+                <Glyph kind={viewed.template} />
+                <div>
+                  {viewed.name}
+                  <br />
+                  <small>
+                    #{viewed.agent} · {price(viewed.amount)}
+                  </small>
+                </div>
               </div>
-            ))}
-            <p>
-              Use Report listing to request a review of a paused or hidden
-              publication. Clear Active and republish to deactivate. Unlisted
-              items are hidden from discovery. Published contract fields remain
-              public.
-            </p>
-          </div>
-          {saved && (
-            <div className="panel">
-              <h2>
-                {saved.name} · {price(saved.amount)}
-              </h2>
-              <p>
-                #{saved.agent} · {saved.category} · {saved.template} ·{" "}
-                {saved.visibility} · {saved.active ? "Active" : "Inactive"}
-              </p>
-              <p>{saved.description}</p>
-              <p>Example · {saved.sample}</p>
-              <p>
-                Estimated buyer cost · {price(saved.amount)} per run, excluding
-                network fees
-              </p>
-              <form
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  const data = new FormData(event.currentTarget);
-                  data.set("template", saved.template);
-                  data.set("max_items", String(saved.max_items));
-                  void perform(async () =>
-                    setStatus(
-                      (
-                        await request<{ preview: string }>("/studio/preview", {
-                          method: "POST",
-                          body: data,
-                        })
-                      ).preview,
-                    ),
-                  );
-                }}
-              >
-                <label>
-                  Test with a synthetic file
-                  <input
-                    type="file"
-                    name="file"
-                    accept={
-                      saved.template === "csv"
-                        ? ".csv,.xlsx"
-                        : saved.template === "pdf"
-                          ? ".pdf"
-                          : ".txt"
-                    }
-                    required
-                  />
-                </label>
-                <button disabled={busy}>
-                  {saved.template === "pdf"
-                    ? "Test text extraction"
-                    : "Run preview"}
+              {message && <p role="alert">{message}</p>}
+              <div className="row">
+                <button
+                  className="secondary"
+                  disabled={busy}
+                  onClick={() => {
+                    tell("");
+                    setTarget(undefined);
+                  }}
+                >
+                  Cancel
                 </button>
-              </form>
-              <button
-                className="btn"
-                disabled={busy}
-                onClick={() =>
-                  perform(async () => {
-                    await publish(
-                      owner,
-                      {
-                        id: saved.agent,
-                        name: saved.name,
-                        active: saved.active,
-                        price: price(saved.amount).split(" ")[0],
-                      },
-                      setStatus,
-                    );
-                    const result = await post<{ moderation: string }>(
-                      "publish",
-                      saved,
-                    );
-                    setStatus("Verified on "+label+" · " + result.moderation);
-                  })
-                }
-              >
-                Sign and publish
-              </button>
-              <button
-                disabled={busy}
-                onClick={() =>
-                  perform(async () => {
-                    const result = await post<{ moderation: string }>(
-                      "publish",
-                      saved,
-                    );
-                    setStatus("Verified on "+label+" · " + result.moderation);
-                  })
-                }
-              >
-                Recheck publication
-              </button>
-            </div>
+                <button
+                  className="stDelete"
+                  disabled={busy}
+                  onClick={() => discard(target.item)}
+                >
+                  {busy ? "Deleting…" : "Delete draft"}
+                </button>
+              </div>
+            </>
           )}
-          <p role="status">{status}</p>
-        </aside>
-      </div>
-    </section>
+        </Modal>
+      )}
+    </>
   );
 }
